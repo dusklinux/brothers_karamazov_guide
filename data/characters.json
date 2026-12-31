@@ -2078,7 +2078,7 @@
           "a_to_b": "Fiancé",
           "b_to_a": "Fiancée",
           "label": "Engaged couple",
-          "context": "Formally engaged to Katerina Ivanovna (Katya), though Dmitry's heart is pulled fiercely toward Grushenka."
+          "context": "Engaged after a financial crisis involving her late father's regiment; strained by pride and Dmitry's passion for Grushenka."
         }
       ]
     },
@@ -2624,7 +2624,7 @@
           "a_to_b": "Host",
           "b_to_a": "Elderly lodger",
           "label": "Host & lodger",
-          "context": "Elderly lodger residing in Grushenka's household."
+          "context": "Grumpy elderly distant relative and lodger living in a corner of Grushenka's cottage."
         }
       ]
     },
@@ -2645,14 +2645,14 @@
     {
       "a": "grushenka",
       "b": "rakitin",
-      "kind": "family",
+      "kind": "social",
       "stages": [
         {
           "from_sec": 0,
-          "a_to_b": "Cousin / link",
-          "b_to_a": "Cousin / gossip link",
-          "label": "Town/family tie",
-          "context": "Rakitin claims a cousin-like link around Grushenka and tracks town gossip closely."
+          "a_to_b": "Observed by",
+          "b_to_a": "Cynical gossip",
+          "label": "Town gossip link",
+          "context": "Rakitin is eager to push Alyosha toward Grushenka and tracks local rumors closely."
         }
       ]
     },
@@ -3003,6 +3003,90 @@
           "b_to_a": "Widowed mother",
           "label": "Mother & son",
           "context": "Madame Krasotkina raises her spirited 13-year-old son Kolya."
+        }
+      ]
+    },
+    {
+      "a": "dmitry",
+      "b": "grigory",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Cared for as child",
+          "b_to_a": "Early caretaker",
+          "label": "Infancy caretaker",
+          "context": "Grigory looked after neglected young Dmitry before Pyotr Miusov and relatives took him in."
+        }
+      ]
+    },
+    {
+      "a": "dmitry",
+      "b": "samsonov",
+      "kind": "social",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Turns to for money",
+          "b_to_a": "Elderly merchant",
+          "label": "Money plea",
+          "context": "Dmitri turns desperately to Grushenka's secretive elderly patron Samsonov when scrambling for money."
+        }
+      ]
+    },
+    {
+      "a": "katerina",
+      "b": "snegiryov",
+      "kind": "social",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Sent amends via Alyosha",
+          "b_to_a": "Offered amends",
+          "label": "Amends after humiliation",
+          "context": "Katerina asks Alyosha to visit Captain Snegiryov and offer amends after Dmitry publicly humiliated him."
+        }
+      ]
+    },
+    {
+      "a": "ivan",
+      "b": "paisy",
+      "kind": "social",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Philosophical debate",
+          "b_to_a": "Learned opponent",
+          "label": "Church & state debate",
+          "context": "Father Paissy engages Ivan on church-and-state philosophy during the monastery visit."
+        }
+      ]
+    },
+    {
+      "a": "fyodor",
+      "b": "abbot",
+      "kind": "social",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Disruptive lunch guest",
+          "b_to_a": "Patient monastery host",
+          "label": "Book II monastery lunch",
+          "context": "The Father Superior hosts the Karamazov family lunch, which Fyodor promptly turns into theater."
+        }
+      ]
+    },
+    {
+      "a": "miusov",
+      "b": "abbot",
+      "kind": "social",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Formal lunch guest",
+          "b_to_a": "Monastery host",
+          "label": "Monastery boundary & lunch",
+          "context": "Miusov visits the monastery over a boundary dispute and attends the Father Superior's formal lunch."
         }
       ]
     }
