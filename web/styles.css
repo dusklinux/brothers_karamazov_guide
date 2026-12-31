@@ -91,14 +91,14 @@ html[data-palette="ocean"] {
   border-color: var(--border-strong);
 }
 
-/* Zen Focus Mode (hide topbar + dock for pure full-screen character art) */
+/* Zen Focus Mode (hide topbar + stage meta row; keep bottom progress bar & controls) */
 .app-shell.is-zen .topbar,
-.app-shell.is-zen .transport-dock {
+.app-shell.is-zen .stage-meta-row {
   display: none;
 }
 
 .app-shell.is-zen .main-area {
-  padding: 20px 28px;
+  padding: 12px 24px 10px;
 }
 
 .zen-exit {
@@ -659,27 +659,49 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 
 .char-card.is-hero .portrait-frame::after {
   background:
-    linear-gradient(to right, transparent 68%, var(--bg-card) 100%),
-    linear-gradient(to top, rgba(26, 24, 22, 0.55) 0%, transparent 25%);
+    linear-gradient(to right, transparent 74%, var(--bg-card) 100%),
+    linear-gradient(to top, rgba(26, 24, 22, 0.35) 0%, transparent 18%);
 }
 
-.char-card:not(.is-hero) .portrait-frame {
+/* 2-up cards: side-by-side split like Hero so full faces fit comfortably beside text */
+.stage-grid[data-count="2"] .char-card {
+  flex-direction: row;
+  align-items: stretch;
+}
+
+.stage-grid[data-count="2"] .portrait-frame {
+  width: clamp(190px, 21vw, 290px);
+  max-height: none;
+  aspect-ratio: auto;
+  flex-shrink: 0;
+}
+
+.stage-grid[data-count="2"] .portrait-frame::after {
+  background: linear-gradient(to right, transparent 72%, var(--bg-card) 100%);
+}
+
+/* 3-up cards: stacked square frame with contain so full face never crops */
+.stage-grid[data-count="3"] .portrait-frame {
   width: 100%;
-  max-height: clamp(230px, 34vh, 360px);
+  max-height: clamp(220px, 36vh, 340px);
+  aspect-ratio: 1 / 1;
 }
 
+/* 4-up cards: compact 2x2 horizontal split cards */
 .stage-grid[data-count="4"] .char-card {
   flex-direction: row;
+  align-items: stretch;
 }
 
 .stage-grid[data-count="4"] .portrait-frame {
-  width: 195px;
+  width: clamp(150px, 16vw, 210px);
   max-height: none;
+  aspect-ratio: auto;
   flex-shrink: 0;
 }
 
 .stage-grid[data-count="4"] .portrait-frame::after {
-  background: linear-gradient(to right, transparent 65%, var(--bg-card) 100%);
+  background: linear-gradient(to right, transparent 72%, var(--bg-card) 100%);
 }
 
 .portrait-frame {
@@ -698,15 +720,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(circle at 50% 42%, transparent 52%, rgba(20, 18, 16, 0.55) 100%),
-    linear-gradient(to top, var(--bg-card) 0%, transparent 26%);
+    radial-gradient(circle at 50% 44%, transparent 58%, rgba(20, 18, 16, 0.42) 100%),
+    linear-gradient(to top, var(--bg-card) 0%, transparent 16%);
 }
 
 .portrait-img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  object-position: center top;
+  object-fit: contain;
+  object-position: center center;
   display: block;
   transition: filter 380ms ease, transform 520ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms ease;
 }
@@ -2049,12 +2071,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   .stage-grid[data-count="4"] {
     grid-template-columns: 1fr;
   }
+  .stage-grid[data-count="2"] .char-card,
   .stage-grid[data-count="4"] .char-card {
     flex-direction: column;
   }
+  .stage-grid[data-count="2"] .portrait-frame,
   .stage-grid[data-count="4"] .portrait-frame {
     width: 100%;
     max-height: 260px;
+    aspect-ratio: 1 / 1;
   }
   .controls-row {
     flex-wrap: wrap;
