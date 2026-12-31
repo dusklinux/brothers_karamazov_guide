@@ -130,7 +130,7 @@ class CompanionServer:
         self._stopping: bool = False
 
     def _count_unlocked_chapters(self, hw: float) -> int:
-        return sum(1 for ch in self.timeline.chapters_for_ui(hw) if not ch["masked"])
+        return self.timeline.count_unlocked_chapters(hw)
 
     def _player_payload(self) -> dict[str, Any]:
         snap = self.mpv.snapshot()
@@ -190,6 +190,9 @@ class CompanionServer:
 
         delta = pos - self._last_play_pos
         self._last_play_pos = pos
+
+        if delta == 0.0:
+            return False
 
         if 0.0 < delta <= 4.0:
             if self._play_streak_start is None:
@@ -692,7 +695,7 @@ class CompanionServer:
 
         st = candidate.stat()
         etag = f'W/"{st.st_mtime_ns:x}-{st.st_size:x}"'
-        is_media = candidate.parent.name == "portraits" or candidate.name == "cover.jpg"
+        is_media = candidate.parent.name in ("portraits", "locations") or candidate.name == "cover.jpg"
         cache_ctrl = "public, max-age=86400" if is_media else "no-cache"
 
         if headers.get("if-none-match") == etag:

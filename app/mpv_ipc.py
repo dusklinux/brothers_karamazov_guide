@@ -417,9 +417,16 @@ class MpvController:
 
     async def seek_abs(self, target_sec: float) -> dict[str, Any]:
         clamped = self.clamp_position(target_sec)
-        self._seek_ignore_until = asyncio.get_running_loop().time() + 0.35
-        await self.command("seek", clamped, "absolute", "exact")
+        prev_pos = self.position
+        prev_ignore = self._seek_ignore_until
         self.position = clamped
+        self._seek_ignore_until = asyncio.get_running_loop().time() + 0.35
+        try:
+            await self.command("seek", clamped, "absolute", "exact")
+        except Exception:
+            self.position = prev_pos
+            self._seek_ignore_until = prev_ignore
+            raise
         return self.snapshot()
 
     async def seek_rel(self, delta_sec: float) -> dict[str, Any]:
@@ -492,8 +499,14 @@ class MpvController:
             return
         self._shutting_down = True
 
-        if self._trailing_tick_task is not None and not self._trailing_tick_task.done():
-            self._trailing_tick_task.cancel()
+        if self._trailing_tick_task is not None:
+            if not self._trailing_tick_task.done():
+                self._trailing_tick_task.cancel()
+            try:
+                await self._trailing_tick_task
+            except asyncio.CancelledError:
+                pass
+            self._trailing_tick_task = None
 
         if self._writer is not None:
             try:

@@ -123,6 +123,7 @@ class TimelineStore:
         "_ffprobe_bin",
         "_valid_char_ids",
         "_conn",
+        "_db_identity",
         "_data_version",
         "_has_mode_col",
         "_has_location_col",
@@ -131,6 +132,7 @@ class TimelineStore:
         "_chapters",
         "_chapter_starts",
         "_chapters_by_id",
+        "_book_first_start",
         "_coverage",
     )
 
@@ -147,6 +149,7 @@ class TimelineStore:
         self._valid_char_ids = valid_char_ids
 
         self._conn: sqlite3.Connection | None = None
+        self._db_identity: tuple[int, int] | None = None
         self._data_version: int = -1
         self._has_mode_col: bool = False
         self._has_location_col: bool = False
@@ -159,6 +162,7 @@ class TimelineStore:
         self._chapters_by_id: frozendict[int, ChapterRecord] = frozendict(
             {c.chapter_id: c for c in self._chapters}
         )
+        self._book_first_start: frozendict[int, float] = frozendict()
         self._coverage: dict[str, Any] = self._empty_coverage()
 
         self._try_open_and_load()
@@ -184,10 +188,15 @@ class TimelineStore:
             except sqlite3.Error:
                 pass
             self._conn = None
+            self._db_identity = None
             self._data_version = -1
 
     def _open_readonly(self) -> bool:
-        if not self._db_path.is_file():
+        try:
+            st = self._db_path.stat()
+            if not self._db_path.is_file():
+                return False
+        except OSError:
             return False
         uri = f"file:{self._db_path.as_posix()}?mode=ro"
         try:
@@ -195,10 +204,12 @@ class TimelineStore:
             conn.execute("PRAGMA query_only=ON;")
             conn.execute("PRAGMA busy_timeout=5000;")
             self._conn = conn
+            self._db_identity = (st.st_dev, st.st_ino)
             return True
         except sqlite3.Error as exc:
             log.warning("Could not open timeline.sqlite read-only: %s", exc)
             self._conn = None
+            self._db_identity = None
             return False
 
     def _try_open_and_load(self) -> bool:
@@ -221,6 +232,7 @@ class TimelineStore:
         self._chapters = tuple(self._fallback_chapters)
         self._chapter_starts = tuple(c.start_sec for c in self._chapters)
         self._chapters_by_id = frozendict({c.chapter_id: c for c in self._chapters})
+        self._book_first_start = frozendict()
         self._coverage = self._empty_coverage()
 
     def _load_metadata_and_chapters(self) -> None:
@@ -319,6 +331,11 @@ class TimelineStore:
             self._chapters = tuple(records)
             self._chapter_starts = tuple(c.start_sec for c in self._chapters)
             self._chapters_by_id = frozendict({c.chapter_id: c for c in self._chapters})
+            book_first: dict[int, float] = {}
+            for c in records:
+                if c.book_idx not in book_first:
+                    book_first[c.book_idx] = c.start_sec
+            self._book_first_start = frozendict(book_first)
             self._coverage = {
                 "has_db": True,
                 "aligned": True,
@@ -338,16 +355,23 @@ class TimelineStore:
             self._coverage["accepted_anchors"] = accepted_anchors
 
     def check_reload(self) -> bool:
-        """Detect live WAL commits from align_audiobook.py via PRAGMA data_version."""
+        """Detect live WAL commits or atomic file replacements via stat + PRAGMA data_version."""
+        try:
+            st = self._db_path.stat()
+            ident = (st.st_dev, st.st_ino)
+        except OSError:
+            if self._conn is not None:
+                self._close_conn()
+                self._apply_fallback()
+                return True
+            return False
+
         if self._conn is None:
-            if not self._db_path.is_file():
-                return False
             return self._try_open_and_load()
 
-        if not self._db_path.is_file():
+        if ident != self._db_identity:
             self._close_conn()
-            self._apply_fallback()
-            return True
+            return self._try_open_and_load()
 
         try:
             row = self._conn.execute("PRAGMA data_version;").fetchone()
@@ -361,6 +385,18 @@ class TimelineStore:
             log.warning("PRAGMA data_version check failed; reopening timeline: %s", exc)
             self._close_conn()
             return self._try_open_and_load()
+
+    def _is_book_unlocked(self, book_idx: int, high_water_sec: float) -> bool:
+        first_start = self._book_first_start.get(book_idx)
+        return first_start is not None and first_start <= (high_water_sec + 0.5)
+
+    def count_unlocked_chapters(self, high_water_sec: float) -> int:
+        """Return count of unmasked chapters in O(log N) with zero allocations."""
+        if not self._chapters:
+            return 0
+        if not self._chapters[0].is_aligned:
+            return len(self._chapters)
+        return bisect_right(self._chapter_starts, high_water_sec + 0.5)
 
     def coverage_info(self) -> dict[str, Any]:
         return dict(self._coverage)
@@ -496,7 +532,11 @@ class TimelineStore:
         """Return active speaking/in-scene/mentioned characters and masked chapter label."""
         ch = self.chapter_at(pos_sec)
         if ch is not None:
-            ch_ui = self._format_chapter_entry(ch, high_water_sec)
+            ch_ui = self._format_chapter_entry(
+                ch,
+                high_water_sec,
+                book_unlocked=self._is_book_unlocked(ch.book_idx, high_water_sec),
+            )
             chapter_id: int | None = ch_ui["chapter_id"]
             chapter_label: str = ch_ui["label"]
             book_label: str = ch_ui["book_title"]
@@ -568,7 +608,12 @@ class TimelineStore:
 
         span_ch_id = int(row[0]) if row[0] is not None else chapter_id
         if span_ch_id is not None and span_ch_id in self._chapters_by_id:
-            span_ui = self._format_chapter_entry(self._chapters_by_id[span_ch_id], high_water_sec)
+            span_ch = self._chapters_by_id[span_ch_id]
+            span_ui = self._format_chapter_entry(
+                span_ch,
+                high_water_sec,
+                book_unlocked=self._is_book_unlocked(span_ch.book_idx, high_water_sec),
+            )
             chapter_id = span_ui["chapter_id"]
             chapter_label = span_ui["label"]
             book_label = span_ui["book_title"]

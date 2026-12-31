@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import array
 from collections import Counter, defaultdict
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import html
 import json
@@ -61,6 +60,17 @@ _BLOCK_RE = re.compile(
 )
 _CLASS_RE = re.compile(r'class="([^"]+)"', re.I)
 _SUP_RE = re.compile(r"<sup[^>]*>.*?</sup>", re.S | re.I)
+_NOTE_LINK_RE = re.compile(
+    r"<a\b(?![^>]*href=[\"'][^\"']*(?:toc|contents)[^\"']*[\"'])"
+    r"[^>]*(?:noteref|footnote|endnote|\bfn\w*|href=[\"'][^\"']*(?:#|note|foot|end)[^\"']*[\"'])[^>]*>"
+    r"(?:\s|&nbsp;|&#160;|<[^>]+>)*[\[\(\*]?\d{1,3}[\]\)]?(?:\s|&nbsp;|&#160;|</[^>]+>)*</a>",
+    re.S | re.I,
+)
+_NOTE_SPAN_RE = re.compile(
+    r"<span\b[^>]*(?:noteref|footnote|endnote|fnref|super|\bsup\b)[^>]*>"
+    r"(?:\s|&nbsp;|&#160;)*[\[\(\*]?\d{1,3}[\]\)]?(?:\s|&nbsp;|&#160;)*</span>",
+    re.S | re.I,
+)
 _TAG_RE = re.compile(r"<[^>]+>")
 _TOKEN_RE = re.compile(r"[A-Za-zÀ-ÿ0-9]+(?:['’][A-Za-zÀ-ÿ]+)?")
 _SENT_SPLIT_RE = re.compile(r"(?<=[.!?…])(?:[’”\"'\)\]]+)?\s+(?=[‘“\"'A-Z])")
@@ -148,13 +158,36 @@ _SCENE_BREAK_RE = re.compile(
 )
 _SPEECH_VERB_RE = re.compile(
     r"\b(?:said|asked|replied|answered|cried|shouted|whispered|muttered|murmured|"
-    r"exclaimed|began|added|continued|interrupted|laughed|smiled|sighed|turned|"
-    r"looked|entered|came|went|walked|stepped|stood|sat|rose|spoke|told|called|"
+    r"exclaimed|began|added|continued|interrupted|spoke|told|called|"
     r"demanded|pleaded|snapped|growled|observed|remarked|retorted|repeated|"
-    r"blurted|wailed|groaned|nodded|frowned|flushed|bowed|kissed|embraced|"
-    r"paused|hesitated|listened|heard|saw|watched|noticed|pointed|ran|rushed)\b",
+    r"blurted|wailed|groaned|declared|insisted|protested|explained|objected|"
+    r"inquired|enquired|yelled|screamed|roared|hissed|stammered|faltered|"
+    r"mumbled|chuckled|interposed|urged|begged|admitted|confessed|"
+    r"announced|pronounced|uttered|quoted|recited|concluded)\b",
     re.I,
 )
+
+
+def _dialogue_quote_ratio(text: str, spans: list[tuple[int, int]]) -> float:
+    """Measure genuine spoken dialogue ratio, filtering inline titles and scare quotes."""
+    if not spans or not text:
+        return 0.0
+    unquoted = _unquoted_text(text, tuple(spans))
+    has_speech_verb = bool(_SPEECH_VERB_RE.search(unquoted))
+    dialogue_chars = 0
+    for qs, qe in spans:
+        core = text[qs:qe].strip("‘’“”\" ")
+        if not core:
+            continue
+        is_dialogue = (
+            qs <= 2
+            or (len(core) >= 2 and core.endswith((".", "!", "?", "…", ",", "—", "–", ";", ":")))
+            or len(core.split()) >= 5
+            or (has_speech_verb and len(core) >= 2)
+        )
+        if is_dialogue:
+            dialogue_chars += qe - qs
+    return min(1.0, dialogue_chars / max(1, len(text)))
 _MENTION_VERB_RE = re.compile(
     r"\b(?:thought of|remembered|recalled|spoke of|talking about|talked about|"
     r"heard about|heard of|letter from|written by|message from|reminded him of|"
@@ -274,6 +307,7 @@ class ParagraphMeta:
     is_scene_break: bool
     is_time_jump: bool
     sent_ids: list[int]
+    quote_ranges: tuple[tuple[int, int], ...] = ()
 
 
 @dataclass(slots=True)
@@ -285,14 +319,52 @@ class ParsedNovel:
     norm_words: list[str]
     skel_words: list[str]
     char_prefix_weight: list[float]  # cumulative spoken weight per word index
+    legacy_to_clean: list[int]  # exact legacy word_idx -> clean word_idx map (len = legacy_words + 1)
 
 
-def _clean_html_fragment(frag: str) -> str:
+def _clean_html_fragment(frag: str, *, strip_note_links: bool = True) -> str:
     frag = _SUP_RE.sub("", frag)
+    if strip_note_links:
+        frag = _NOTE_LINK_RE.sub("", frag)
+        frag = _NOTE_SPAN_RE.sub("", frag)
     frag = re.sub(r"<br\s*/?>", " ", frag, flags=re.I)
     frag = _TAG_RE.sub("", frag)
     frag = html.unescape(frag)
     return re.sub(r"[ \t\r\n\u00a0]+", " ", frag).strip()
+
+
+def _map_paragraph_words(
+    legacy_toks: list[str],
+    clean_toks: list[str],
+    clean_base: int,
+) -> list[int]:
+    """Map each pre-footnote-strip token in a paragraph to its exact clean word index."""
+    if len(legacy_toks) == len(clean_toks):
+        return [clean_base + i for i in range(len(legacy_toks))]
+    mapped: list[int] = []
+    ci = 0
+    n_clean = len(clean_toks)
+    for lt in legacy_toks:
+        if ci < n_clean:
+            ct = clean_toks[ci]
+            if lt == ct or (lt.startswith(ct) and lt[len(ct) :].isdigit()):
+                mapped.append(clean_base + ci)
+                ci += 1
+                continue
+            if lt.isdigit():
+                mapped.append(clean_base + ci)
+                continue
+            found = -1
+            for k in range(ci + 1, min(n_clean, ci + 5)):
+                if clean_toks[k] == lt:
+                    found = k
+                    break
+            if found >= 0:
+                mapped.append(clean_base + found)
+                ci = found + 1
+                continue
+        mapped.append(clean_base + min(ci, n_clean))
+    return mapped
 
 
 def _split_sentences(text: str) -> list[str]:
@@ -319,6 +391,7 @@ def parse_epub(epub_path: Path) -> ParsedNovel:
     norm_words: list[str] = []
     skel_words: list[str] = []
     weight_accum: list[float] = [0.0]
+    legacy_to_clean: list[int] = []
 
     next_ch_id = 1
     next_para_idx = 0
@@ -353,7 +426,8 @@ def parse_epub(epub_path: Path) -> ParsedNovel:
             for m in _BLOCK_RE.finditer(raw):
                 tag = m.group(1).lower()
                 attrs = m.group(2)
-                inner = _clean_html_fragment(m.group(3))
+                raw_frag = m.group(3)
+                inner = _clean_html_fragment(raw_frag, strip_note_links=(tag not in ("h2", "h3")))
                 if not inner:
                     continue
                 cls_m = _CLASS_RE.search(attrs)
@@ -421,12 +495,12 @@ def parse_epub(epub_path: Path) -> ParsedNovel:
                 starts_quote = inner.startswith(("‘", "“", '"'))
                 is_cont_quote = in_open_quote and starts_quote
                 para_q_spans, in_open_quote = _extract_quote_spans(inner, is_cont_quote)
-                q_chars = sum(qe - qs for qs, qe in para_q_spans)
-                q_ratio = min(1.0, q_chars / max(1, len(inner)))
+                q_ratio = _dialogue_quote_ratio(inner, para_q_spans)
 
                 is_time_jump = bool(_TIME_JUMP_RE.match(inner))
                 sent_texts = _split_sentences(inner)
                 p_sent_ids: list[int] = []
+                para_clean_start = len(norm_words)
                 search_cursor = 0
 
                 for si, stext in enumerate(sent_texts):
@@ -476,6 +550,16 @@ def parse_epub(epub_path: Path) -> ParsedNovel:
                     p_sent_ids.append(next_sent_id)
                     next_sent_id += 1
 
+                legacy_toks = tokenize_norm(_clean_html_fragment(raw_frag, strip_note_links=False))
+                if legacy_toks:
+                    legacy_to_clean.extend(
+                        _map_paragraph_words(
+                            legacy_toks,
+                            norm_words[para_clean_start:],
+                            para_clean_start,
+                        )
+                    )
+
                 if p_sent_ids:
                     paragraphs.append(
                         ParagraphMeta(
@@ -488,6 +572,7 @@ def parse_epub(epub_path: Path) -> ParsedNovel:
                             is_scene_break=False,
                             is_time_jump=is_time_jump,
                             sent_ids=p_sent_ids,
+                            quote_ranges=tuple(para_q_spans),
                         )
                     )
                     next_para_idx += 1
@@ -496,6 +581,7 @@ def parse_epub(epub_path: Path) -> ParsedNovel:
                 cur_ch.word_end = len(norm_words)
             book.word_end = len(norm_words)
 
+    legacy_to_clean.append(len(norm_words))
     return ParsedNovel(
         books=books,
         chapters=chapters,
@@ -504,6 +590,7 @@ def parse_epub(epub_path: Path) -> ParsedNovel:
         norm_words=norm_words,
         skel_words=skel_words,
         char_prefix_weight=weight_accum,
+        legacy_to_clean=legacy_to_clean,
     )
 
 
@@ -913,40 +1000,169 @@ class AliasRule:
     kind: str  # "strong" | "first" | "title" | "ambiguous"
 
 
-_LOCATION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("monastery_cell", re.compile(r"\b(?:elder'?s cell|in the cell|his cell|zosima'?s cell|hermitage cell)\b", re.I)),
-    ("monastery_hermitage", re.compile(r"\b(?:monastery|hermitage|father superior|abbot|cathedral|ferapont|skete|monk'?s)\b", re.I)),
-    ("snegiryov_cottage", re.compile(r"\b(?:snegiryov|staff-captain|izba|ilyusha|arina petrovna|varvara|ninochka)\b", re.I)),
-    ("khokhlakov_estate", re.compile(r"\b(?:khokhlakovas?|madame khokhlakova|mrs khokhlakova|lise'?s room|khokhlakov)\b", re.I)),
-    ("katerina_salon", re.compile(r"\b(?:katerina ivanovna'?s|verkhovtseva'?s|katya'?s|drawing-room|salon)\b", re.I)),
-    ("grushenka_cottage", re.compile(r"\b(?:grushenka'?s|agrafena'?s|svetlova'?s|fenya|foma|samsonov'?s)\b", re.I)),
-    ("town_tavern", re.compile(r"\b(?:tavern|traktir|inn|metropolis|brandy|cognac|beer|billiard|coffee-house)\b", re.I)),
-    ("karamazov_house", re.compile(r"\b(?:fyodor pavlovich'?s|lackeys'? hall|gazebo|arbour|our house|my father'?s house|kitchen|garden fence|smerdyakov)\b", re.I)),
-    ("schoolboys_lane", re.compile(r"\b(?:schoolboys|footbridge|the ditch|the stone|kolya krasotkin|boys)\b", re.I)),
-    ("market_square", re.compile(r"\b(?:market square|bazaar|shops|street|town square)\b", re.I)),
-    ("country_road", re.compile(r"\b(?:troika|carriage|post-chaise|highway|village|woods|birch|road to)\b", re.I)),
+_BOOK_DEFAULT_LOCATION: dict[int, str] = {
+    0: "town_overview",
+    1: "town_overview",
+    2: "monastery_hermitage",
+    3: "karamazov_house",
+    4: "khokhlakov_estate",
+    5: "karamazov_house",
+    6: "monastery_cell",
+    7: "monastery_hermitage",
+    8: "town_tavern",
+    9: "town_tavern",
+    10: "snegiryov_cottage",
+    11: "town_overview",
+    12: "town_overview",
+    13: "town_overview",
+}
+
+_CHAPTER_OPENING_LOCATION: dict[tuple[int, int], str] = {
+    (1, 5): "monastery_hermitage",
+    (2, 2): "monastery_cell",
+    (2, 5): "monastery_cell",
+    (2, 6): "monastery_cell",
+    (3, 10): "katerina_salon",
+    (3, 11): "market_square",
+    (4, 1): "monastery_cell",
+    (4, 2): "karamazov_house",
+    (4, 3): "schoolboys_lane",
+    (4, 6): "snegiryov_cottage",
+    (4, 7): "snegiryov_cottage",
+    (5, 1): "khokhlakov_estate",
+    (5, 3): "town_tavern",
+    (5, 4): "town_tavern",
+    (5, 5): "town_tavern",
+    (7, 1): "monastery_cell",
+    (7, 3): "grushenka_cottage",
+    (7, 4): "monastery_cell",
+    (8, 1): "town_overview",
+    (8, 2): "country_road",
+    (8, 3): "khokhlakov_estate",
+    (8, 4): "grushenka_cottage",
+    (8, 5): "grushenka_cottage",
+    (8, 6): "country_road",
+    (9, 1): "market_square",
+    (9, 2): "town_overview",
+    (10, 1): "town_overview",
+    (10, 2): "town_overview",
+    (10, 3): "schoolboys_lane",
+    (10, 4): "market_square",
+    (11, 1): "grushenka_cottage",
+    (11, 2): "khokhlakov_estate",
+    (11, 3): "khokhlakov_estate",
+    (11, 5): "katerina_salon",
+    (13, 3): "snegiryov_cottage",
+}
+
+_MOBILE_CHAPTERS: frozenset[tuple[int, int]] = frozenset(
+    {
+        (1, 4),
+        (2, 1), (2, 2), (2, 3), (2, 4), (2, 6), (2, 7),
+        (3, 11),
+        (4, 1), (4, 7),
+        (5, 2),
+        (7, 1), (7, 2), (7, 4),
+        (8, 1), (8, 3), (8, 4), (8, 5), (8, 6),
+        (9, 1), (9, 2),
+        (10, 1), (10, 3), (10, 4),
+        (13, 3),
+    }
+)
+
+_DEPARTURE_PREFIX_RE = re.compile(
+    r"\b(?:left|leaving|quitted|departed\s+from|walked\s+out\s+of|went\s+out\s+of|"
+    r"came\s+out\s+of|hurried\s+out\s+of|ran\s+out\s+of|rushed\s+out\s+of|"
+    r"away\s+from|out\s+from)\s*$",
+    re.I,
+)
+
+_CELL_EXIT_RE = re.compile(
+    r"\b(?:left\s+the\s+cell|went\s+out\s+of\s+the\s+cell|came\s+out\s+of\s+the\s+cell|"
+    r"walked\s+out\s+of\s+the\s+cell|outside\s+the\s+cell|onto\s+the\s+(?:porch|veranda|gallery|steps)|"
+    r"into\s+the\s+(?:courtyard|pine\s+wood|grounds|open\s+air)|father\s+ferapont'?s|"
+    r"(?:to|at|in)\s+(?:the\s+)?(?:abbot'?s|father\s+superior'?s)|vault\s+of\s+heaven|starry)\b",
+    re.I,
+)
+
+_LOCATION_TIER_A: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("monastery_cell", re.compile(r"\b(?:elder'?s\s+cell|zosima'?s\s+cell|into\s+the\s+cell|entered\s+the\s+cell|in\s+the\s+cell|his\s+cell|hermitage\s+cell)\b", re.I)),
+    ("monastery_hermitage", re.compile(r"\b(?:arrived\s+at\s+the\s+monastery|entered\s+the\s+monastery|monastery\s+gates?|hermitage\s+gates?|to\s+the\s+monastery|at\s+the\s+hermitage|father\s+ferapont'?s|pine\s+wood)\b", re.I)),
+    ("snegiryov_cottage", re.compile(r"\b(?:snegiryov'?s\s+(?:house|cottage|izba|room|gate)|staff-captain'?s\s+(?:house|cottage|izba)|into\s+the\s+izba|in\s+the\s+izba|by\s+ilyusha'?s\s+bedside)\b", re.I)),
+    ("khokhlakov_estate", re.compile(r"\b(?:khokhlakova'?s\s+(?:house|drawing-room|gate|courtyard)|(?:at|to)\s+(?:madame\s+|mrs\s+)?khokhlakova'?s|lise'?s\s+room)\b", re.I)),
+    ("katerina_salon", re.compile(r"\b(?:katerina\s+ivanovna'?s\s+(?:house|drawing-room|room|apartment|lodging)|(?:at|to)\s+katerina\s+ivanovna'?s|katya'?s\s+(?:house|drawing-room|room))\b", re.I)),
+    ("grushenka_cottage", re.compile(r"\b(?:grushenka'?s\s+(?:house|cottage|room|lodging|gate|courtyard)|(?:at|to)\s+grushenka'?s|agrafena\s+aleksandrovna'?s\s+(?:house|lodging|room)|morozova'?s\s+house)\b", re.I)),
+    ("town_tavern", re.compile(r"\b(?:metropolis\s+tavern|(?:into|in|at|to)\s+the\s+(?:tavern|traktir|inn)|mokroye\s+inn|coaching\s+inn)\b", re.I)),
+    ("karamazov_house", re.compile(r"\b(?:fyodor\s+pavlovich'?s\s+(?:house|garden|gate|yard|courtyard)|his\s+father'?s\s+(?:house|garden|gate|yard)|lackeys'?\s+hall|servants'?\s+quarters|garden\s+fence|the\s+gazebo|the\s+arbour|summerhouse)\b", re.I)),
+    ("schoolboys_lane", re.compile(r"\b(?:footbridge|by\s+the\s+ditch|the\s+big\s+stone|ilyusha'?s\s+stone|(?:to|at)\s+the\s+stone|the\s+schoolboys)\b", re.I)),
+    ("market_square", re.compile(r"\b(?:market\s+square|plotnikov'?s\s+shop|the\s+bazaar|cathedral\s+square|market-place)\b", re.I)),
+    ("country_road", re.compile(r"\b(?:troika|post-chaise|(?:along|on)\s+the\s+(?:highway|road)|road\s+to\s+(?:mokroye|chermashnya)|open\s+road|drove\s+out\s+of\s+town)\b", re.I)),
+)
+
+_LOCATION_TIER_B: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("monastery_hermitage", re.compile(r"\b(?:monastery|hermitage|skete|monastic|bell-tower)\b", re.I)),
+    ("snegiryov_cottage", re.compile(r"\b(?:izba)\b", re.I)),
+    ("town_tavern", re.compile(r"\b(?:traktir|tavern-keeper|billiard)\b", re.I)),
+    ("market_square", re.compile(r"\b(?:shopkeeper|market\s+stalls|town\s+square)\b", re.I)),
+    ("country_road", re.compile(r"\b(?:coachman|versts?|muddy\s+road|birch\s+trees?)\b", re.I)),
+    ("schoolboys_lane", re.compile(r"\b(?:satchel|snowballs?)\b", re.I)),
 )
 
 
-def _detect_location(para_text: str, active_in_scene: list[str], fallback_loc: str) -> str:
-    for loc_id, pat in _LOCATION_PATTERNS:
-        if pat.search(para_text):
-            return loc_id
-    # Soft cast-based inference when no explicit place noun appears in this paragraph
-    s = set(active_in_scene)
-    if s & {"zosima", "ferapont", "paisy", "iosif", "abbot", "porfiry", "obdorsk_monk"}:
-        return "monastery_hermitage"
-    if s & {"snegiryov", "ilyusha", "arina", "varvara", "nina"}:
-        return "snegiryov_cottage"
-    if s & {"khokhlakova", "lise"}:
-        return "khokhlakov_estate"
-    if s & {"grushenka", "fenya", "foma", "samsonov"}:
-        return "grushenka_cottage"
-    if s & {"katerina"} and not (s & {"grushenka", "fyodor"}):
-        return "katerina_salon"
-    if s & {"fyodor", "grigory", "marfa", "smerdyakov"}:
-        return "karamazov_house"
-    return fallback_loc
+def _chapter_location_config(book_idx: int, chapter_num: int) -> tuple[str, bool]:
+    loc = _CHAPTER_OPENING_LOCATION.get(
+        (book_idx, chapter_num),
+        _BOOK_DEFAULT_LOCATION.get(book_idx, "town_overview"),
+    )
+    return loc, (book_idx, chapter_num) in _MOBILE_CHAPTERS
+
+
+def _has_arrival_match(text: str, pat: re.Pattern[str]) -> bool:
+    for m in pat.finditer(text):
+        prefix = text[max(0, m.start() - 28) : m.start()]
+        if not _DEPARTURE_PREFIX_RE.search(prefix):
+            return True
+    return False
+
+
+def _resolve_location(
+    unquoted_text: str,
+    current_loc: str,
+    *,
+    is_mobile: bool,
+    pending_loc: str | None,
+    pending_streak: int,
+) -> tuple[str, str | None, int]:
+    """Resolve backdrop strictly from unquoted narration with cell-lock and 2-para Tier B hysteresis."""
+    if not is_mobile or not unquoted_text.strip():
+        return current_loc, None, 0
+    text = unquoted_text.replace("’", "'")
+
+    if current_loc == "monastery_cell":
+        for loc_id, pat in _LOCATION_TIER_A:
+            if loc_id not in ("monastery_cell", "monastery_hermitage") and _has_arrival_match(text, pat):
+                return loc_id, None, 0
+        if _CELL_EXIT_RE.search(text):
+            return "monastery_hermitage", None, 0
+        return current_loc, None, 0
+
+    for loc_id, pat in _LOCATION_TIER_A:
+        if _has_arrival_match(text, pat):
+            return loc_id, None, 0
+
+    for loc_id, pat in _LOCATION_TIER_B:
+        if loc_id == "snegiryov_cottage" and current_loc == "grushenka_cottage":
+            continue
+        if _has_arrival_match(text, pat):
+            if loc_id == current_loc:
+                return current_loc, None, 0
+            if loc_id == pending_loc:
+                if pending_streak + 1 >= 2:
+                    return loc_id, None, 0
+                return current_loc, loc_id, pending_streak + 1
+            return current_loc, loc_id, 1
+
+    return current_loc, None, 0
 
 
 class CharacterSceneCompiler:
@@ -1135,6 +1351,7 @@ class CharacterSceneCompiler:
         """Return (sentence_rows, scene_span_rows) ready for atomic SQLite swap."""
         sentence_rows: list[tuple] = []
         raw_spans: list[dict] = []
+        chapter_by_id = {ch.chapter_id: ch for ch in novel.chapters}
 
         # Map paragraphs by chapter
         chapter_id_cur = -1
@@ -1145,7 +1362,12 @@ class CharacterSceneCompiler:
         last_speaker: str | None = None
         mentioned_until: dict[str, float] = {}
         recent_quote_densities: list[float] = []
+        dialogue_para_streak = 0
+        unquoted_para_streak = 0
         current_location = "town_overview"
+        is_mobile_chapter = False
+        pending_loc: str | None = None
+        pending_loc_streak = 0
 
         for para in novel.paragraphs:
             if para.chapter_id != chapter_id_cur:
@@ -1157,32 +1379,58 @@ class CharacterSceneCompiler:
                 last_speaker = None
                 mentioned_until = {}
                 recent_quote_densities = []
-                current_location = "town_overview"
+                dialogue_para_streak = 0
+                unquoted_para_streak = 0
+                ch_meta = chapter_by_id.get(para.chapter_id)
+                if ch_meta is not None:
+                    current_location, is_mobile_chapter = _chapter_location_config(
+                        ch_meta.book_idx, ch_meta.chapter_num
+                    )
+                else:
+                    current_location, is_mobile_chapter = "town_overview", False
+                pending_loc = None
+                pending_loc_streak = 0
 
             if para.is_scene_break or para.is_time_jump:
                 in_scene = []
                 last_seen_para = {}
                 speaking = []
                 last_speaker = None
+                dialogue_para_streak = 0
+                unquoted_para_streak = 0
+                pending_loc = None
+                pending_loc_streak = 0
 
             if not para.sent_ids:
                 continue
 
+            para_unquoted = _unquoted_text(para.text, para.quote_ranges)
             recent_quote_densities.append(para.quoted_ratio)
             if len(recent_quote_densities) > 5:
                 recent_quote_densities.pop(0)
-            avg_q_density = sum(recent_quote_densities) / len(recent_quote_densities)
+
+            if para.quoted_ratio >= 0.15:
+                dialogue_para_streak += 1
+            else:
+                dialogue_para_streak = 0
+
             # Dual mode: expository/backstory vs dramatic scene
-            is_backstory = (avg_q_density < 0.08 and para.quoted_ratio < 0.12 and para.book_idx <= 1) or (
-                len(recent_quote_densities) >= 4 and max(recent_quote_densities[-4:]) < 0.06
-            )
+            if para.book_idx == 0:
+                is_backstory = True
+            elif para.book_idx == 1:
+                is_backstory = not (
+                    dialogue_para_streak >= 2
+                    or (para.quoted_ratio >= 0.25 and bool(_SPEECH_VERB_RE.search(para_unquoted)))
+                )
+            else:
+                is_backstory = (
+                    len(recent_quote_densities) >= 4
+                    and max(recent_quote_densities[-4:]) < 0.06
+                    and para.quoted_ratio < 0.12
+                )
 
             para_start_s = sent_times[para.sent_ids[0]][0]
             para_end_s = sent_times[para.sent_ids[-1]][1]
-
-            if para.is_continuation_quote and last_speaker and len(in_scene) <= 2:
-                # Continuation of same speaker's long monologue
-                speaking = [last_speaker]
 
             para_narr_subjects: list[str] = []
             para_mentions_only: list[str] = []
@@ -1246,18 +1494,23 @@ class CharacterSceneCompiler:
             para_mentions_only = [c for c in _dedup(para_mentions_only) if c not in para_narr_subjects]
 
             if is_backstory:
-                # Expository/backstory Focus mode: spotlight top 1-2 subjects only, zero ghost crowd
+                # Expository/backstory Focus mode: spotlight top 1-2 subjects only, zero ghost speakers
                 focus_chars = para_narr_subjects[:2]
                 overflow = para_narr_subjects[2:] + para_mentions_only
                 for cid in overflow:
                     mentioned_until[cid] = para_end_s + 30.0
                 active_in_scene = focus_chars
                 active_speaking: list[str] = []
+                speaking = []
+                last_speaker = None
+                unquoted_para_streak = 0
                 mode = "focus" if active_in_scene else "narration"
                 if active_in_scene:
                     in_scene = list(active_in_scene)
                     for cid in in_scene:
                         last_seen_para[cid] = para.para_idx
+                else:
+                    in_scene = []
             else:
                 # Dramatic scene mode
                 for cid in para_narr_subjects:
@@ -1279,8 +1532,12 @@ class CharacterSceneCompiler:
                             mentioned_until[cid] = para_end_s + 20.0
                     in_scene = keep
 
-                # Speaker attribution: prefer speech-verb-tagged character over first narration name
+                if not in_scene:
+                    last_speaker = None
+
+                # Speaker attribution: preserve speaker across 1-2 para asides, reset after 3 unquoted paras
                 if para.quoted_ratio >= 0.12:
+                    unquoted_para_streak = 0
                     tagged_in_scene = [c for c in speech_tagged_cids if c in in_scene]
                     narr_in_scene = [c for c in para_narr_subjects if c in in_scene]
                     if tagged_in_scene:
@@ -1296,10 +1553,16 @@ class CharacterSceneCompiler:
                         last_speaker = other
                     elif last_speaker in in_scene:
                         speaking = [last_speaker]
+                    elif len(in_scene) == 1 and para.quoted_ratio >= 0.35:
+                        speaking = [in_scene[0]]
+                        last_speaker = in_scene[0]
                     else:
-                        speaking = in_scene[:1]
+                        speaking = []
                 else:
                     speaking = []
+                    unquoted_para_streak += 1
+                    if unquoted_para_streak >= 3:
+                        last_speaker = None
 
                 # Cap main stage to 4 most-recent active characters; overflow extra bystanders to mentioned
                 if len(in_scene) > 4:
@@ -1327,7 +1590,13 @@ class CharacterSceneCompiler:
                 cid for cid, _ in sorted(mentioned_until.items(), key=lambda kv: kv[1], reverse=True)
             ][:6]
 
-            current_location = _detect_location(para.text, active_in_scene, current_location)
+            current_location, pending_loc, pending_loc_streak = _resolve_location(
+                para_unquoted,
+                current_location,
+                is_mobile=is_mobile_chapter,
+                pending_loc=pending_loc,
+                pending_streak=pending_loc_streak,
+            )
 
             raw_spans.append(
                 {
@@ -1342,8 +1611,9 @@ class CharacterSceneCompiler:
                 }
             )
 
-        # Merge adjacent identical spans & smooth brief micro-gaps (< 12s)
+        # Pass 1: merge identical adjacent spans & bounded micro-narration gaps (<= 8s total, never extending speakers)
         merged: list[dict] = []
+        bridged_sec = 0.0
         for sp in raw_spans:
             if merged and merged[-1]["chapter_id"] == sp["chapter_id"]:
                 prev = merged[-1]
@@ -1355,12 +1625,48 @@ class CharacterSceneCompiler:
                     and prev["location_id"] == sp["location_id"]
                 ):
                     prev["end_sec"] = sp["end_sec"]
+                    bridged_sec = 0.0
                     continue
-                # Hold prior card across micro narration blink (<10s)
-                if sp["mode"] == "narration" and (sp["end_sec"] - sp["start_sec"]) < 10.0 and prev["in_scene"]:
+                gap_dur = sp["end_sec"] - sp["start_sec"]
+                if (
+                    sp["mode"] == "narration"
+                    and prev["in_scene"]
+                    and not prev["speaking"]
+                    and prev["location_id"] == sp["location_id"]
+                    and (bridged_sec + gap_dur) <= 8.0
+                ):
                     prev["end_sec"] = sp["end_sec"]
+                    bridged_sec += gap_dur
                     continue
             merged.append(sp)
+            bridged_sec = 0.0
+
+        # Pass 2: suppress brief A -> B -> A location blips (< 25s) within the same chapter
+        for idx in range(1, len(merged) - 1):
+            prev_sp, cur_sp, next_sp = merged[idx - 1], merged[idx], merged[idx + 1]
+            if (
+                prev_sp["chapter_id"] == cur_sp["chapter_id"] == next_sp["chapter_id"]
+                and prev_sp["location_id"] == next_sp["location_id"]
+                and cur_sp["location_id"] != prev_sp["location_id"]
+                and (cur_sp["end_sec"] - cur_sp["start_sec"]) < 25.0
+            ):
+                cur_sp["location_id"] = prev_sp["location_id"]
+
+        # Pass 3: coalesce any spans made identical by blip suppression
+        final_spans: list[dict] = []
+        for sp in merged:
+            if final_spans and final_spans[-1]["chapter_id"] == sp["chapter_id"]:
+                prev = final_spans[-1]
+                if (
+                    prev["mode"] == sp["mode"]
+                    and prev["in_scene"] == sp["in_scene"]
+                    and prev["speaking"] == sp["speaking"]
+                    and prev["mentioned"] == sp["mentioned"]
+                    and prev["location_id"] == sp["location_id"]
+                ):
+                    prev["end_sec"] = sp["end_sec"]
+                    continue
+            final_spans.append(sp)
 
         span_rows = [
             (
@@ -1374,7 +1680,7 @@ class CharacterSceneCompiler:
                 json.dumps(sp["mentioned"]),
                 sp["location_id"],
             )
-            for idx, sp in enumerate(merged, start=1)
+            for idx, sp in enumerate(final_spans, start=1)
         ]
         return sentence_rows, span_rows
 
@@ -1389,8 +1695,11 @@ def _interpolate_times(
     total_dur: float,
 ) -> dict[int, tuple[float, float]]:
     """Pause-weighted interpolation mapping every sentence to (start_sec, end_sec)."""
-    pts: list[tuple[float, int]] = sorted(locked_anchors, key=lambda x: x[0])
     total_words = len(novel.norm_words)
+    pts: list[tuple[float, int]] = [
+        (t, max(0, min(w, total_words)))
+        for t, w in sorted(locked_anchors, key=lambda x: x[0])
+    ]
     if not pts:
         pts = [(0.0, 0), (total_dur, total_words)]
     else:
@@ -1458,6 +1767,51 @@ def _repair_outliers(anchors: list[tuple[float, int, float]]) -> list[tuple[floa
     return good
 
 
+def _remap_anchors_if_legacy(
+    novel: ParsedNovel,
+    rows: list[tuple],
+) -> list[tuple[float, int, float]]:
+    """Remap pre-footnote-strip anchor word indices to clean word space with zero cumulative drift."""
+    raw = [(float(r[0]), int(r[1]), float(r[2])) for r in rows]
+    l2c = novel.legacy_to_clean
+    n_clean = len(novel.norm_words)
+    if not raw or len(l2c) <= n_clean + 1:
+        return raw
+
+    needs_remap = any(w > n_clean for _, w, _ in raw)
+    if not needs_remap:
+        nw = novel.norm_words
+        raw_hits = 0
+        map_hits = 0
+        checked = 0
+        for r in reversed(rows):
+            w = int(r[1])
+            if w < 0 or w >= len(l2c) or l2c[w] == w:
+                continue
+            q_toks = set(tokenize_norm(str(r[3] or ""))) - _STOP_WORDS
+            if len(q_toks) < 4:
+                continue
+            mw = l2c[w]
+            raw_hits += len(q_toks & set(nw[w : min(n_clean, w + 50)]))
+            map_hits += len(q_toks & set(nw[mw : min(n_clean, mw + 50)]))
+            checked += 1
+            if checked >= 30:
+                break
+        needs_remap = checked > 0 and map_hits > raw_hits
+
+    if not needs_remap:
+        return raw
+
+    max_idx = len(l2c) - 1
+    remapped = [(t, l2c[max(0, min(w, max_idx))], sc) for t, w, sc in raw]
+    print(
+        f"[compile] Remapped {len(remapped)} legacy-space anchors -> clean word space "
+        f"(max_w {max(w for _, w, _ in raw)}->{max(w for _, w, _ in remapped)}, zero drift)",
+        flush=True,
+    )
+    return remapped
+
+
 def compile_and_commit(
     conn: sqlite3.Connection,
     novel: ParsedNovel,
@@ -1467,9 +1821,10 @@ def compile_and_commit(
 ) -> None:
     """Build sentences, chapters, books, and scene_spans in memory and swap atomically."""
     rows = conn.execute(
-        "SELECT t_sec, word_idx, score FROM anchors WHERE status = 'accepted' AND word_idx >= 0 ORDER BY t_sec"
+        "SELECT t_sec, word_idx, score, transcript FROM anchors WHERE status = 'accepted' AND word_idx >= 0 ORDER BY t_sec"
     ).fetchall()
-    locked = _repair_outliers([(float(r[0]), int(r[1]), float(r[2])) for r in rows])
+    aligned_rows = _remap_anchors_if_legacy(novel, rows)
+    locked = _repair_outliers(aligned_rows)
     print(f"[compile] Using {len(locked)} monotonic accepted anchors (from {len(rows)} raw accepted)", flush=True)
 
     sent_times = _interpolate_times(novel, locked, total_dur)
@@ -1501,6 +1856,12 @@ def compile_and_commit(
     if "location_id" not in existing_cols:
         conn.execute("ALTER TABLE scene_spans ADD COLUMN location_id TEXT DEFAULT 'town_overview';")
 
+    effective_device = device_label
+    if device_label == "compile-only":
+        prev_dev = conn.execute("SELECT value FROM meta WHERE key = 'device'").fetchone()
+        if prev_dev and prev_dev[0] and prev_dev[0] != "compile-only":
+            effective_device = str(prev_dev[0])
+
     # Atomic WAL snapshot swap — live reader never sees partial state
     conn.execute("BEGIN IMMEDIATE;")
     try:
@@ -1516,7 +1877,7 @@ def compile_and_commit(
             "INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?);",
             [
                 ("m4b_duration", f"{total_dur:.3f}"),
-                ("device", device_label),
+                ("device", effective_device),
                 ("aligned_at", str(int(time.time()))),
                 ("anchor_count", str(len(locked))),
             ],
@@ -1525,6 +1886,8 @@ def compile_and_commit(
     except Exception:
         conn.rollback()
         raise
+
+    conn.execute("PRAGMA wal_checkpoint(PASSIVE);")
 
     print(
         f"[compile] Committed atomically: {len(book_rows)} books, {len(chapter_rows)} chapters, "

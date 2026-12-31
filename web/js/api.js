@@ -22,6 +22,8 @@ export const state = {
     speaking: [],
     mentioned: [],
     mode: "narration",
+    location_id: "town_overview",
+    location_label: "Provincial Town",
     chapter_id: null,
     chapter_label: "The Brothers Karamazov",
     book_label: "",

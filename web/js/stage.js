@@ -28,7 +28,7 @@ export function preloadPortraits() {
   }
 }
 
-function animateFlip(oldRects, entries, exiting = []) {
+function animateFlip(oldRects, entries) {
   if (REDUCED_MOTION()) return;
   // Gentle fade-scale entrance for newly added cards
   for (const node of entries) {
@@ -42,29 +42,24 @@ function animateFlip(oldRects, entries, exiting = []) {
       );
     }
   }
-  // FLIP glide for cards that stayed on stage while layout reflowed (1→2, 2→3, 3→2, etc.)
+  // Pure translation FLIP glide for persisting cards (zero portrait aspect distortion)
   for (const [cid, prevRect] of oldRects.entries()) {
     const node = cardNodeCache.get(cid);
     if (!node || typeof node.animate !== "function") continue;
     const nextRect = node.getBoundingClientRect();
     const dx = prevRect.left - nextRect.left;
     const dy = prevRect.top - nextRect.top;
-    const sx = prevRect.width > 0 && nextRect.width > 0 ? prevRect.width / nextRect.width : 1;
-    const sy = prevRect.height > 0 && nextRect.height > 0 ? prevRect.height / nextRect.height : 1;
-    if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sx - 1) < 0.02 && Math.abs(sy - 1) < 0.02) {
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) {
       continue;
     }
-    node.style.transformOrigin = "top left";
     node.animate(
       [
-        { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` },
-        { transform: "translate(0, 0) scale(1, 1)" },
+        { transform: `translate(${dx}px, ${dy}px)` },
+        { transform: "translate(0, 0)" },
       ],
       { duration: 420, easing: FLUID_EASE }
     );
   }
-  // Quick cleanup notice for exiting cards handled smoothly via CSS cross-fade on grid
-  void exiting;
 }
 
 function circleOf(char) {
@@ -175,6 +170,7 @@ function buildCharacterCard(char, { isHero = false, keyNum = null, isModal = fal
 
 let activeBgLayer = 0;
 let currentBgUrl = "";
+let bgSwapRaf = 0;
 const LOCATION_FALLBACKS = {
   monastery_cell: "monastery_hermitage",
   market_square: "town_overview",
@@ -206,15 +202,20 @@ export function updateBackdrop(locId) {
   const la = document.getElementById("bg-layer-a");
   const lb = document.getElementById("bg-layer-b");
   if (!la || !lb) return;
+  if (bgSwapRaf) {
+    cancelAnimationFrame(bgSwapRaf);
+    bgSwapRaf = 0;
+  }
   const incoming = activeBgLayer === 0 ? lb : la;
   const outgoing = activeBgLayer === 0 ? la : lb;
   incoming.style.backgroundImage = `url("${url}")`;
   // Wait one frame so browser applies image before opacity transition
-  requestAnimationFrame(() => {
+  bgSwapRaf = requestAnimationFrame(() => {
+    bgSwapRaf = 0;
     incoming.classList.add("is-active");
     outgoing.classList.remove("is-active");
+    activeBgLayer = 1 - activeBgLayer;
   });
-  activeBgLayer = 1 - activeBgLayer;
 }
 
 export function renderLocationModal(locId, label) {
@@ -282,6 +283,9 @@ export function renderStage(scene) {
       const oldRects = new Map();
       for (const [cid, node] of cardNodeCache.entries()) {
         if (inSceneIds.includes(cid) && node.isConnected) {
+          if (typeof node.getAnimations === "function") {
+            for (const anim of node.getAnimations()) anim.cancel();
+          }
           oldRects.set(cid, node.getBoundingClientRect());
         }
       }
@@ -294,11 +298,11 @@ export function renderStage(scene) {
         const char = state.charMap.get(cid);
         const isHero = inSceneIds.length === 1;
         let node = cardNodeCache.get(cid);
-        const existed = Boolean(node);
-        if (!node || node.classList.contains("is-hero") !== isHero) {
+        if (!node) {
           node = buildCharacterCard(char, { isHero, keyNum: idx + 1 });
-          if (!existed) entering.push(node);
+          entering.push(node);
         } else {
+          node.classList.toggle("is-hero", isHero);
           const kb = node.querySelector(".key-badge");
           if (kb) {
             kb.textContent = String(idx + 1);

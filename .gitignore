@@ -15,6 +15,7 @@ data/runtime/
 *.m4b
 *.epub
 *.pdf
+!/The Brothers Karamazov — Spoiler-Free Character Atlas.pdf
 *.cue
 *.nfo
 

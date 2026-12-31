@@ -5,29 +5,34 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/karamazov"
 LOG_FILE="$STATE_DIR/server.log"
 
-resolve_default_port() {
-    if [[ -n "${KARAMAZOV_PORT:-}" ]]; then
-        printf '%s\n' "$KARAMAZOV_PORT"
-        return
-    fi
+resolve_config_defaults() {
+    HOST="${KARAMAZOV_HOST:-}"
+    PORT="${KARAMAZOV_PORT:-}"
     local cfg="$SCRIPT_DIR/data/config.json"
-    if [[ -f "$cfg" ]]; then
-        local from_cfg
-        from_cfg="$(python3 - "$cfg" <<'PY' 2>/dev/null || true
+    if [[ ( -z "$HOST" || -z "$PORT" ) && -f "$cfg" ]]; then
+        local cfg_host="" cfg_port=""
+        {
+            IFS= read -r cfg_host || true
+            IFS= read -r cfg_port || true
+        } < <(python3 - "$cfg" <<'PY' 2>/dev/null || true
 import json, sys
 with open(sys.argv[1], "r", encoding="utf-8") as fh:
     data = json.load(fh)
-port = data.get("port")
-if isinstance(port, int):
-    print(port)
+host = data.get("host") if isinstance(data.get("host"), str) else ""
+port = data.get("port") if isinstance(data.get("port"), int) else ""
+print(host.strip())
+print(port)
 PY
-)"
-        if [[ -n "$from_cfg" ]]; then
-            printf '%s\n' "$from_cfg"
-            return
+)
+        if [[ -z "$HOST" && -n "$cfg_host" ]]; then
+            HOST="$cfg_host"
+        fi
+        if [[ -z "$PORT" && -n "$cfg_port" ]]; then
+            PORT="$cfg_port"
         fi
     fi
-    printf '8790\n'
+    HOST="${HOST:-127.0.0.1}"
+    PORT="${PORT:-8790}"
 }
 
 usage() {
@@ -47,8 +52,7 @@ Options:
 EOF
 }
 
-PORT="$(resolve_default_port)"
-HOST="${KARAMAZOV_HOST:-127.0.0.1}"
+resolve_config_defaults
 MODE="start"
 FOREGROUND=0
 OPEN_BROWSER=1
@@ -164,6 +168,13 @@ case "$MODE" in
         if ((FOREGROUND == 1)); then
             cd "$SCRIPT_DIR"
             exec python3 -m app.server --host "$HOST" --port "$PORT"
+        fi
+
+        if [[ -f "$LOG_FILE" ]]; then
+            log_size="$(stat -c %s -- "$LOG_FILE" 2>/dev/null || echo 0)"
+            if ((log_size > 1048576)); then
+                mv -f -- "$LOG_FILE" "${LOG_FILE}.1"
+            fi
         fi
 
         (

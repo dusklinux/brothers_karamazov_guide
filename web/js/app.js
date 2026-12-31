@@ -32,6 +32,7 @@ import {
 let visibleOrder = [];
 let toastTimer = null;
 let peekPollTimer = null;
+let lastPausedState = true;
 let lastGTap = 0;
 let atlasTab = "all";
 let atlasSelectedIdx = 0;
@@ -159,13 +160,17 @@ function updateTransport(p = state.player) {
   $("btn-mute").classList.toggle("is-active", Boolean(p.mute));
   $("btn-mute").textContent = p.mute ? "Muted" : "Vol";
 
-  const spdStr = String(Number(Number(p.speed || 1).toFixed(2)));
+  const spdNum = Number(Number(p.speed || 1).toFixed(2));
+  const spdStr = String(spdNum);
   const sel = $("speed-select");
   if (![...sel.options].some((o) => o.value === spdStr)) {
+    for (const old of sel.querySelectorAll('option[data-custom="1"]')) old.remove();
     const opt = document.createElement("option");
     opt.value = spdStr;
     opt.textContent = `${spdStr}×`;
-    sel.appendChild(opt);
+    opt.dataset.custom = "1";
+    const before = [...sel.options].find((o) => Number(o.value) > spdNum);
+    sel.insertBefore(opt, before || null);
   }
   sel.value = spdStr;
 }
@@ -252,7 +257,9 @@ function applyPeekVisibility() {
   clearInterval(peekPollTimer);
   if (on) {
     refreshPeek();
-    peekPollTimer = window.setInterval(refreshPeek, 1500);
+    peekPollTimer = window.setInterval(() => {
+      if (!state.player.paused) refreshPeek();
+    }, 1500);
   }
 }
 
@@ -309,27 +316,84 @@ function subsequenceMatch(rawText, token) {
   return best;
 }
 
+function buildFoldedMap(s) {
+  const normChars = [];
+  const normSpans = [];
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (/[\u0300-\u036f]/.test(ch)) {
+      if (normSpans.length) normSpans[normSpans.length - 1][1] = i + 1;
+      continue;
+    }
+    const base = ch.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    for (const bc of base) {
+      normChars.push(bc);
+      normSpans.push([i, i + 1]);
+    }
+  }
+  const foldChars = [];
+  const foldSpans = [];
+  let idx = 0;
+  while (idx < normChars.length) {
+    const pair = idx + 1 < normChars.length ? normChars[idx] + normChars[idx + 1] : "";
+    let outCh = normChars[idx];
+    let step = 1;
+    if (pair === "iu" || pair === "yu") { outCh = "u"; step = 2; }
+    else if (pair === "ey" || pair === "ei" || pair === "ay" || pair === "ai") { outCh = "i"; step = 2; }
+    else if (pair === "ph") { outCh = "f"; step = 2; }
+    else if (outCh === "y") { outCh = "i"; }
+    const origStart = normSpans[idx][0];
+    const origEnd = normSpans[idx + step - 1][1];
+    if (foldChars.length && foldChars[foldChars.length - 1] === outCh) {
+      foldSpans[foldSpans.length - 1][1] = origEnd;
+    } else {
+      foldChars.push(outCh);
+      foldSpans.push([origStart, origEnd]);
+    }
+    idx += step;
+  }
+  return { normStr: normChars.join(""), normSpans, foldStr: foldChars.join(""), foldSpans };
+}
+
 function highlightText(rawText, query) {
   const q = String(query || "").trim().toLowerCase();
   const s = String(rawText || "");
-  if (!q) return escapeHtml(s);
+  if (!q || !s) return escapeHtml(s);
   const tokens = [...new Set(q.split(/\s+/).filter(Boolean))];
-  const marks = new Set();
-  const low = s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const { normStr, normSpans, foldStr, foldSpans } = buildFoldedMap(s);
+  const marks = new Uint8Array(s.length);
+  let anyMarked = false;
+
+  const markRange = (spans, startIdx, len) => {
+    for (let k = startIdx; k < startIdx + len && k < spans.length; k++) {
+      const [a, b] = spans[k];
+      for (let p = a; p < b; p++) { marks[p] = 1; anyMarked = true; }
+    }
+  };
+
   for (const tok of tokens) {
-    const idx = low.indexOf(tok);
+    const tNorm = tok.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const idx = normStr.indexOf(tNorm);
     if (idx >= 0) {
-      for (let i = idx; i < idx + tok.length; i++) marks.add(i);
-    } else {
-      const sub = subsequenceMatch(s, tok);
-      if (sub) for (const pos of sub.positions) marks.add(pos);
+      markRange(normSpans, idx, tNorm.length);
+      continue;
+    }
+    const tf = foldFuzzy(tok);
+    const fIdx = tf.length >= 2 ? foldStr.indexOf(tf) : -1;
+    if (fIdx >= 0) {
+      markRange(foldSpans, fIdx, tf.length);
+      continue;
+    }
+    const sub = subsequenceMatch(normStr, tNorm);
+    if (sub) {
+      for (const pos of sub.positions) markRange(normSpans, pos, 1);
     }
   }
-  if (!marks.size) return escapeHtml(s);
+  if (!anyMarked) return escapeHtml(s);
   let out = "";
   let inMark = false;
   for (let i = 0; i < s.length; i++) {
-    const want = marks.has(i);
+    const want = marks[i] === 1;
     if (want && !inMark) { out += "<mark>"; inMark = true; }
     else if (!want && inMark) { out += "</mark>"; inMark = false; }
     out += escapeHtml(s[i]);
@@ -386,6 +450,21 @@ function fuzzyScore(char, qRaw) {
 
 function saveQuizMastery() {
   try { localStorage.setItem("bk_quiz_mastery", JSON.stringify(quizMastery)); } catch { /* ignore */ }
+}
+
+function markQuizKnown() {
+  const cid = quizOrder[quizIdx];
+  if (!cid) return;
+  quizMastery[cid] = 1;
+  saveQuizMastery();
+  if (quizOnlyUnmastered) {
+    quizOrder.splice(quizIdx, 1);
+    quizIdx = quizOrder.length ? quizIdx % quizOrder.length : 0;
+    quizRevealed = false;
+  } else if (quizOrder.length) {
+    quizIdx = (quizIdx + 1) % quizOrder.length;
+    quizRevealed = false;
+  }
 }
 
 function initQuiz(shuffle = false) {
@@ -718,7 +797,8 @@ function bindKeyboard() {
     const isTextInput =
       active &&
       ((active.tagName === "INPUT" && active.type !== "range" && active.type !== "button" && active.type !== "checkbox") ||
-        active.tagName === "TEXTAREA");
+        active.tagName === "TEXTAREA" ||
+        active.tagName === "SELECT");
     const modalOpen = !$("modal-backdrop").classList.contains("hidden");
     const shortcutsOpen = !$("shortcuts-backdrop").classList.contains("hidden");
     const quitOpen = !$("quit-popover").classList.contains("hidden");
@@ -777,7 +857,7 @@ function bindKeyboard() {
         if (ev.key === "k" || ev.key === "ArrowUp") { ev.preventDefault(); quizIdx = (quizIdx - 1 + quizOrder.length) % quizOrder.length; quizRevealed = false; renderAtlasBody(); return; }
         if (ev.key === "l" || ev.key === "Enter" || ev.key === "ArrowRight") { ev.preventDefault(); quizRevealed = true; renderAtlasBody(); return; }
         if (ev.key === "h" || ev.key === "ArrowLeft") { ev.preventDefault(); quizRevealed = false; renderAtlasBody(); return; }
-        if (ev.key === "1") { ev.preventDefault(); const cid = quizOrder[quizIdx]; quizMastery[cid] = 1; saveQuizMastery(); if (quizOnlyUnmastered) initQuiz(false); else { quizIdx = (quizIdx + 1) % quizOrder.length; quizRevealed = false; } renderAtlasBody(); return; }
+        if (ev.key === "1") { ev.preventDefault(); markQuizKnown(); renderAtlasBody(); return; }
         if (ev.key === "2") { ev.preventDefault(); const cid = quizOrder[quizIdx]; delete quizMastery[cid]; saveQuizMastery(); quizRevealed = true; renderAtlasBody(); return; }
         if (ev.key === "d") { ev.preventDefault(); quizDir = 1 - quizDir; quizRevealed = false; renderAtlasBody(); return; }
         if (ev.key === "s") { ev.preventDefault(); initQuiz(true); renderAtlasBody(); return; }
@@ -962,9 +1042,19 @@ function bindUI() {
   $("btn-ab-loop").addEventListener("click", () => control("ab_loop").catch(() => {}));
   $("btn-mute").addEventListener("click", () => control("toggle_mute").catch(() => {}));
   const volSlider = $("volume-slider");
-  volSlider.addEventListener("pointerdown", () => { isDraggingVol = true; });
-  volSlider.addEventListener("pointerup", () => { isDraggingVol = false; });
-  volSlider.addEventListener("pointercancel", () => { isDraggingVol = false; });
+  const endVolDrag = (ev) => {
+    isDraggingVol = false;
+    if (ev?.pointerId !== undefined && volSlider.hasPointerCapture?.(ev.pointerId)) {
+      volSlider.releasePointerCapture(ev.pointerId);
+    }
+  };
+  volSlider.addEventListener("pointerdown", (ev) => {
+    isDraggingVol = true;
+    volSlider.setPointerCapture?.(ev.pointerId);
+  });
+  volSlider.addEventListener("pointerup", endVolDrag);
+  volSlider.addEventListener("pointercancel", endVolDrag);
+  volSlider.addEventListener("lostpointercapture", () => { isDraggingVol = false; });
   volSlider.addEventListener("change", (ev) => ev.target.blur());
   volSlider.addEventListener("input", (ev) => {
     const v = Number(ev.target.value);
@@ -1016,10 +1106,7 @@ function bindUI() {
     else if (act === "next" && quizOrder.length) { quizIdx = (quizIdx + 1) % quizOrder.length; quizRevealed = false; }
     else if (act === "toggle") { quizRevealed = !quizRevealed; }
     else if (act === "known" && curId) {
-      quizMastery[curId] = 1;
-      saveQuizMastery();
-      if (quizOnlyUnmastered) initQuiz(false);
-      else if (quizOrder.length) { quizIdx = (quizIdx + 1) % quizOrder.length; quizRevealed = false; }
+      markQuizKnown();
     }
     else if (act === "again" && curId) { delete quizMastery[curId]; saveQuizMastery(); quizRevealed = true; }
     else if (act === "dir") { quizDir = 1 - quizDir; quizRevealed = false; }
@@ -1114,6 +1201,7 @@ async function init() {
   } catch { /* ignore */ }
   try {
     await bootstrap();
+    lastPausedState = Boolean(state.player.paused);
     preloadPortraits();
     preloadLocations();
     updateHeader();
@@ -1124,7 +1212,14 @@ async function init() {
     applyPeekVisibility();
 
     connectEvents({
-      onTick: () => updateTransport(),
+      onTick: (p) => {
+        const wasPaused = lastPausedState;
+        lastPausedState = Boolean(p.paused);
+        updateTransport(p);
+        if (wasPaused && !lastPausedState && state.prefs.peek_enabled) {
+          refreshPeek();
+        }
+      },
       onScene: (scene) => {
         visibleOrder = renderStage(scene);
         updateHeader();
@@ -1134,6 +1229,7 @@ async function init() {
       onReconnect: async () => {
         try {
           await bootstrap();
+          lastPausedState = Boolean(state.player.paused);
           updateHeader();
           renderScrubberTicks();
           updateTransport();
