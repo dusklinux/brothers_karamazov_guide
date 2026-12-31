@@ -50,9 +50,12 @@ Uses your local `dusky_granite` (`dusky_worker`) on the **NVIDIA GeForce RTX 305
 | `c` | Toggle spoiler-masked Chapters popover |
 | `?` / `Esc` | Shortcut legend / Close active overlay |
 
-## Adding More Character Portraits & Cover Art
+## Complete Illustrated Cast & Locations
 
-30 bespoke `#141210` dark-mode charcoal/sepia etching portraits are already included in `web/portraits/`. Remaining characters render antique circle-tinted monogram medallions. To add a portrait for any character in `data/characters.json`, drop `{id}.jpg` (or `.webp` / `.png`) into `web/portraits/` and refresh — no code or JSON edits needed.
+- **44 / 44 bespoke character portraits** (`#141210` dark-mode charcoal & sepia ink etchings) in `web/portraits/`.
+- **12 / 12 atmospheric widescreen locations** (`1600×900` JPG) in `web/locations/` with silky dual-buffer `950ms` backdrop cross-fades and a clickable top-bar location pill.
+
+*(To replace or add artwork later, drop `{id}.jpg`/`.webp`/`.png` into `web/portraits/` or `web/locations/` and refresh — auto-discovered with zero code edits.)*
 
 *(Publisher cover art `web/cover.jpg`, the `.m4b` audiobook, `.epub`, `.pdf`, `data/timeline.sqlite*`, and `data/state.sqlite*` are intentionally gitignored so only original code, character metadata, and generated portraits are backed up. On a fresh clone, optionally copy your audiobook cover to `web/cover.jpg` and run `./karamazov --align`.)*
 
