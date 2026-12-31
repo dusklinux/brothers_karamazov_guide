@@ -47,6 +47,7 @@ let atlasTab = "all";
 let atlasSelectedIdx = 0;
 let atlasVisibleIds = [];
 let mapFocusId = "alexei";
+let mapHoverId = null;
 let mapKindFilter = "all";
 let mapScopeScene = false;
 let isDraggingScrubber = false;
@@ -546,6 +547,91 @@ function renderAtlasTabs() {
     .join("");
 }
 
+function renderAtlasPreview(charId, { isHover = false } = {}) {
+  const el = $("atlas-preview");
+  if (!el) return;
+  const char = charId ? state.charMap.get(charId) : null;
+  if (!isAtlasOpen() || !char) {
+    el.classList.add("hidden");
+    el.innerHTML = "";
+    return;
+  }
+  const circle = state.circleMap.get(char.circle) || { color: "#b09662", name: char.circle };
+  const rels = (state.charRels.get(char.id) || []).slice(0, 8);
+  const nicks = (char.nicknames || []).slice(0, 6);
+  const variants = (char.variants || []).join(" · ");
+
+  el.classList.remove("hidden");
+  el.style.setProperty("--circle-color", circle.color);
+  el.innerHTML = `
+    <div class="preview-portrait">
+      ${createAvatarMarkup(char, "card")}
+      <span class="preview-mode-pill">${isHover ? "Preview" : "Selected"}</span>
+    </div>
+    <div class="preview-body">
+      <div class="card-badges">
+        <span class="circle-badge">${escapeHtml(circle.name)}</span>
+        ${char.age ? `<span class="age-pill">${escapeHtml(char.age)}</span>` : ""}
+      </div>
+      <h2 class="preview-name">${escapeHtml(char.display_name)}</h2>
+      ${variants ? `<div class="char-variants">Variants: ${escapeHtml(variants)}</div>` : ""}
+      ${nicks.length ? `<div class="nick-row">${nicks.map((n) => `<span class="nick-pill">${escapeHtml(n)}</span>`).join("")}</div>` : ""}
+      ${char.hook ? `<p class="char-hook">${escapeHtml(char.hook)}</p>` : ""}
+      ${char.role ? `<p class="preview-role">${escapeHtml(char.role)}</p>` : ""}
+      ${rels.length ? `
+        <div class="preview-rels">
+          <div class="preview-rels-title">Connections (${(state.charRels.get(char.id) || []).length})</div>
+          <div class="preview-rel-chips">
+            ${rels.map((r) => {
+              const forward = r.a === char.id;
+              const oid = forward ? r.b : r.a;
+              const other = state.charMap.get(oid);
+              if (!other) return "";
+              const lbl = forward ? r.b_to_a : r.a_to_b;
+              return `<button type="button" class="preview-rel-chip kind-${escapeHtml(r.kind)}" data-preview-focus="${escapeHtml(oid)}"><strong>${escapeHtml(other.short_name.split(" (")[0])}</strong> <span>${escapeHtml(lbl)}</span></button>`;
+            }).join("")}
+          </div>
+        </div>
+      ` : ""}
+      <div class="preview-actions">
+        <button type="button" class="btn-amber" data-open-char="${escapeHtml(char.id)}">Open Full Card</button>
+      </div>
+    </div>
+  `;
+}
+
+function applyMapHighlight(activeId) {
+  const svg = $("atlas-body").querySelector(".rel-map-svg");
+  if (!svg) return;
+  const target = activeId || mapFocusId;
+  const neighbors = new Set();
+  svg.querySelectorAll(".map-edge").forEach((edge) => {
+    const a = edge.dataset.edgeA;
+    const b = edge.dataset.edgeB;
+    const isHit = target && (a === target || b === target);
+    if (isHit) {
+      neighbors.add(a);
+      neighbors.add(b);
+    }
+    edge.classList.toggle("is-active", Boolean(isHit));
+    edge.classList.toggle("is-dim", Boolean(target && !isHit));
+  });
+  const totalNodes = svg.querySelectorAll(".map-node").length;
+  svg.querySelectorAll(".map-node").forEach((node) => {
+    const id = node.dataset.mapNode;
+    const isFocus = id === target;
+    const isNbr = neighbors.has(id);
+    const isStage = node.dataset.onStage === "1";
+    node.classList.toggle("is-focus", isFocus);
+    node.classList.toggle("is-nbr", isNbr && !isFocus);
+    node.classList.toggle("is-dim", Boolean(target && !isFocus && !isNbr && !isStage));
+    const txt = node.querySelector("text");
+    if (txt) {
+      txt.style.opacity = isFocus || isNbr || isStage || totalNodes <= 10 ? "1" : "0";
+    }
+  });
+}
+
 function renderRelationshipMap(body, countEl) {
   const allChars = state.charactersData.characters || [];
   const sceneSet = new Set((state.scene.in_scene || []).filter((id) => state.charMap.has(id)));
@@ -566,12 +652,12 @@ function renderRelationshipMap(body, countEl) {
 
   countEl.textContent = `${visibleRels.length} links`;
 
-  // Deterministic radial layout grouped by circle (zero physics jitter, works for any audiobook!)
-  const W = 472;
-  const H = 410;
+  // Generous viewBox margins so even long names (Marfa Ignatyevna, Khokhlakova) never clip
+  const W = 560;
+  const H = 440;
   const CX = W / 2;
   const CY = H / 2;
-  const R = mapScopeScene && nodes.length <= 4 ? 118 : 162;
+  const R = mapScopeScene && nodes.length <= 4 ? 105 : 148;
   const circles = state.charactersData.circles || [];
   const ordered = [];
   for (const cir of circles) {
@@ -590,7 +676,7 @@ function renderRelationshipMap(body, countEl) {
   ordered.forEach((c, idx) => {
     const angle = (idx / n) * Math.PI * 2 - Math.PI / 2;
     const isCore = idx < 4 && !mapScopeScene && n > 12;
-    const rr = isCore ? R * 0.42 : R;
+    const rr = isCore ? R * 0.44 : R;
     const ang = isCore ? (idx / 4) * Math.PI * 2 - Math.PI / 4 : angle;
     pos.set(c.id, {
       x: CX + Math.cos(ang) * rr,
@@ -613,40 +699,30 @@ function renderRelationshipMap(body, countEl) {
     const pa = pos.get(r.a);
     const pb = pos.get(r.b);
     if (!pa || !pb) return "";
-    const active = r.a === mapFocusId || r.b === mapFocusId;
     const mx = (pa.x + pb.x) / 2;
     const my = (pa.y + pb.y) / 2;
     const cx = mx + (CX - mx) * 0.24;
     const cy = my + (CY - my) * 0.24;
     const stroke = KIND_COLORS[r.kind] || "#8b8378";
-    return `<path d="M ${pa.x.toFixed(1)} ${pa.y.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${pb.x.toFixed(1)} ${pb.y.toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="${active ? 2.1 : 0.9}" stroke-opacity="${active ? 0.92 : 0.22}" />`;
+    return `<path class="map-edge" data-edge-a="${escapeHtml(r.a)}" data-edge-b="${escapeHtml(r.b)}" d="M ${pa.x.toFixed(1)} ${pa.y.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${pb.x.toFixed(1)} ${pb.y.toFixed(1)}" fill="none" stroke="${stroke}" />`;
   }).join("");
-
-  const neighborIds = new Set();
-  for (const r of visibleRels) {
-    if (r.a === mapFocusId) neighborIds.add(r.b);
-    else if (r.b === mapFocusId) neighborIds.add(r.a);
-  }
 
   const nodesSvg = ordered.map((c) => {
     const p = pos.get(c.id);
     const cir = state.circleMap.get(c.circle) || { color: "#b09662" };
-    const isFocus = c.id === mapFocusId;
-    const isNbr = neighborIds.has(c.id);
     const isStage = sceneSet.has(c.id);
     const deg = degMap.get(c.id) || 0;
-    const rad = isFocus ? 9 : Math.max(4.5, Math.min(8, 4 + deg * 0.35));
-    const opac = !mapFocusId || isFocus || isNbr || isStage ? 1 : 0.32;
+    const rad = Math.max(4.8, Math.min(8.2, 4.2 + deg * 0.35));
     const labelText = String(c.short_name || c.id).split(" (")[0].replace(/^(Capt\.|Lt\.-Col\.|Mme\.|Father|Elder|Dr\.)\s+/, "");
-    const showLabel = isFocus || isNbr || isStage || n <= 10;
-    const lx = p.x + Math.cos(p.ang) * (rad + 5);
-    const ly = p.y + Math.sin(p.ang) * (rad + 5) + 3;
+    const lx = p.x + Math.cos(p.ang) * (rad + 7);
+    const ly = p.y + Math.sin(p.ang) * (rad + 7) + 3;
     const anchor = Math.cos(p.ang) >= 0.15 ? "start" : (Math.cos(p.ang) <= -0.15 ? "end" : "middle");
     return `
-      <g class="map-node${isFocus ? " is-focus" : ""}" data-map-node="${escapeHtml(c.id)}" opacity="${opac}" style="cursor:pointer">
-        ${isStage ? `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${rad + 3.5}" fill="none" stroke="#f4d29b" stroke-width="1.3" stroke-dasharray="2 2"/>` : ""}
-        <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${rad}" fill="${cir.color}" stroke="${isFocus ? "#fff" : "#141210"}" stroke-width="${isFocus ? 2 : 1.1}"/>
-        ${showLabel ? `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" fill="${isFocus ? "#f5eee3" : "#cfc4b2"}" font-size="${isFocus ? 11 : 9.5}" font-weight="${isFocus ? 700 : 500}">${escapeHtml(labelText)}</text>` : ""}
+      <g class="map-node" data-map-node="${escapeHtml(c.id)}" data-on-stage="${isStage ? "1" : "0"}">
+        <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="15" fill="transparent"/>
+        ${isStage ? `<circle class="stage-ring" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${rad + 3.8}" fill="none" stroke="#f4d29b" stroke-width="1.4" stroke-dasharray="2.5 2"/>` : ""}
+        <circle class="node-dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${rad}" fill="${cir.color}" stroke="#141210" stroke-width="1.2"/>
+        <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" fill="#e6dccb" font-size="10.5">${escapeHtml(labelText)}</text>
       </g>
     `;
   }).join("");
@@ -665,7 +741,7 @@ function renderRelationshipMap(body, countEl) {
             <span class="mention-avatar" style="--circle-color:${(state.circleMap.get(focusChar.circle) || {}).color || "#b09662"}">${createAvatarMarkup(focusChar, "mini")}</span>
             <span>
               <strong>${escapeHtml(focusChar.display_name)}</strong>
-              <small>${focusRels.length} active connection${focusRels.length === 1 ? "" : "s"} · click for full card</small>
+              <small>${focusRels.length} active connection${focusRels.length === 1 ? "" : "s"} · hover any dot to preview, click to pin</small>
             </span>
           </button>
         </div>
@@ -693,7 +769,7 @@ function renderRelationshipMap(body, countEl) {
         </div>
       </div>
     `
-    : `<p class="map-empty">Select a character node to inspect their connections.</p>`;
+    : `<p class="map-empty">Hover or click any character node to preview them.</p>`;
 
   body.innerHTML = `
     <div class="map-controls">
@@ -714,6 +790,9 @@ function renderRelationshipMap(body, countEl) {
     </div>
     ${detailHtml}
   `;
+
+  applyMapHighlight(mapHoverId || mapFocusId);
+  renderAtlasPreview(mapHoverId || mapFocusId, { isHover: Boolean(mapHoverId && mapHoverId !== mapFocusId) });
 }
 
 function openAtlasMap(focusId) {
@@ -890,8 +969,10 @@ function openAtlas(focusSearch = true) {
 }
 
 function closeAtlas() {
+  mapHoverId = null;
   $("atlas-backdrop").classList.add("hidden");
   $("atlas-drawer").classList.add("hidden");
+  $("atlas-preview").classList.add("hidden");
   $("atlas-search").blur();
 }
 
@@ -1338,10 +1419,41 @@ function bindUI() {
     atlasSelectedIdx = 0;
     renderAtlasBody();
   });
+  $("atlas-body").addEventListener("pointerover", (ev) => {
+    if (atlasTab !== "map") return;
+    const node = ev.target.closest("[data-map-node]");
+    const nextId = node ? node.dataset.mapNode : null;
+    if (nextId && nextId !== mapHoverId) {
+      mapHoverId = nextId;
+      applyMapHighlight(mapHoverId);
+      renderAtlasPreview(mapHoverId, { isHover: mapHoverId !== mapFocusId });
+    }
+  });
+  $("atlas-body").addEventListener("pointerleave", () => {
+    if (atlasTab !== "map" || !mapHoverId) return;
+    mapHoverId = null;
+    applyMapHighlight(mapFocusId);
+    renderAtlasPreview(mapFocusId, { isHover: false });
+  });
+  $("atlas-preview").addEventListener("click", (ev) => {
+    const pf = ev.target.closest("[data-preview-focus]");
+    if (pf) {
+      mapFocusId = pf.dataset.previewFocus;
+      mapHoverId = null;
+      if (atlasTab === "map") renderAtlasBody();
+      else renderAtlasPreview(mapFocusId, { isHover: false });
+      return;
+    }
+    const oc = ev.target.closest("[data-open-char]");
+    if (oc) {
+      renderCharacterModal(oc.dataset.openChar);
+    }
+  });
   $("atlas-body").addEventListener("click", (ev) => {
     const mapNode = ev.target.closest("[data-map-node]");
     if (mapNode) {
       mapFocusId = mapNode.dataset.mapNode;
+      mapHoverId = null;
       renderAtlasBody();
       return;
     }
@@ -1379,6 +1491,8 @@ function bindUI() {
     if (!tab) return;
     atlasTab = tab.dataset.atlasTab;
     atlasSelectedIdx = 0;
+    mapHoverId = null;
+    if (atlasTab !== "map") renderAtlasPreview(null);
     renderAtlasTabs();
     renderAtlasBody();
   });
