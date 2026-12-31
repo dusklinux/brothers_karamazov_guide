@@ -536,10 +536,24 @@ function initQuiz(shuffle = false) {
 
 function renderAtlasTabs() {
   const nav = $("atlas-tabs");
+  const isMap = atlasTab === "map" && !$("atlas-search").value.trim();
+  const drawer = $("atlas-drawer");
+  if (drawer) drawer.classList.toggle("is-map-mode", isMap);
+  const preview = $("atlas-preview");
+  if (preview) preview.classList.toggle("is-map-mode", isMap);
+  const footer = drawer?.querySelector(".atlas-footer");
+  if (footer) {
+    footer.innerHTML = isMap
+      ? `<span><kbd>u</kbd> unlock</span><span><kbd>x</kbd> scene</span><span><kbd>Enter</kbd> full card</span><span><kbd>/</kbd> search</span><span><kbd>Esc</kbd> close</span>`
+      : `<span><kbd>j</kbd>/<kbd>k</kbd> move</span><span><kbd>Enter</kbd> inspect</span><span><kbd>/</kbd> search</span><span><kbd>Esc</kbd> close</span>`;
+  }
+  const circleTabs = isMap
+    ? []
+    : (state.charactersData.circles || []).map((c) => ({ id: `circle:${c.id}`, label: c.short }));
   const tabs = [
     { id: "all", label: "All (44)" },
     { id: "map", label: "Map" },
-    ...(state.charactersData.circles || []).map((c) => ({ id: `circle:${c.id}`, label: c.short })),
+    ...circleTabs,
     { id: "lookalikes", label: "Look-Alikes" },
     { id: "rules", label: "Name Rules" },
     { id: "quiz", label: "Self-Test" },
@@ -559,7 +573,9 @@ function renderAtlasPreview(charId, { isHover = false } = {}) {
     return;
   }
   const circle = state.circleMap.get(char.circle) || { color: "#b09662", name: char.circle };
-  const rels = (state.charRels.get(char.id) || []).slice(0, 8);
+  const allRels = (state.charRels.get(char.id) || []).filter((r) =>
+    !(atlasTab === "map" && !$("atlas-search").value.trim() && mapKindFilter !== "all") || r.kind === mapKindFilter
+  );
   const nicks = (char.nicknames || []).slice(0, 6);
   const variants = (char.variants || []).join(" · ");
   const isMap = atlasTab === "map" && !$("atlas-search").value.trim();
@@ -575,38 +591,52 @@ function renderAtlasPreview(charId, { isHover = false } = {}) {
   el.classList.remove("hidden");
   el.style.setProperty("--circle-color", circle.color);
   el.innerHTML = `
-    <div class="preview-portrait">
-      ${createAvatarMarkup(char, "card")}
-      <span class="preview-mode-pill${isLockedChar ? " is-locked" : ""}">${pillText}</span>
+    <div class="preview-top">
+      <div class="preview-portrait">
+        ${createAvatarMarkup(char, "card")}
+      </div>
+      <div class="preview-head-info">
+        <div class="card-badges">
+          <span class="circle-badge">${escapeHtml(circle.name)}</span>
+          ${char.age ? `<span class="age-pill">${escapeHtml(char.age)}</span>` : ""}
+          <span class="preview-mode-pill${isLockedChar ? " is-locked" : ""}">${pillText}</span>
+        </div>
+        <h2 class="preview-name">${escapeHtml(char.display_name)}</h2>
+        ${variants ? `<div class="char-variants">Variants: ${escapeHtml(variants)}</div>` : ""}
+        ${nicks.length ? `<div class="nick-row">${nicks.map((n) => `<span class="nick-pill">${escapeHtml(n)}</span>`).join("")}</div>` : ""}
+      </div>
     </div>
     <div class="preview-body">
-      <div class="card-badges">
-        <span class="circle-badge">${escapeHtml(circle.name)}</span>
-        ${char.age ? `<span class="age-pill">${escapeHtml(char.age)}</span>` : ""}
-      </div>
-      <h2 class="preview-name">${escapeHtml(char.display_name)}</h2>
-      ${variants ? `<div class="char-variants">Variants: ${escapeHtml(variants)}</div>` : ""}
-      ${nicks.length ? `<div class="nick-row">${nicks.map((n) => `<span class="nick-pill">${escapeHtml(n)}</span>`).join("")}</div>` : ""}
       ${char.hook ? `<p class="char-hook">${escapeHtml(char.hook)}</p>` : ""}
       ${char.role ? `<p class="preview-role">${escapeHtml(char.role)}</p>` : ""}
-      ${rels.length ? `
+      ${allRels.length ? `
         <div class="preview-rels">
-          <div class="preview-rels-title">Connections (${(state.charRels.get(char.id) || []).length})</div>
-          <div class="preview-rel-chips">
-            ${rels.map((r) => {
+          <div class="preview-rels-title">Connections (${allRels.length})</div>
+          <div class="preview-conn-list">
+            ${allRels.map((r) => {
               const forward = r.a === char.id;
               const oid = forward ? r.b : r.a;
               const other = state.charMap.get(oid);
               if (!other) return "";
-              const lbl = forward ? r.b_to_a : r.a_to_b;
-              return `<button type="button" class="preview-rel-chip kind-${escapeHtml(r.kind)}" data-preview-focus="${escapeHtml(oid)}"><strong>${escapeHtml(other.short_name.split(" (")[0])}</strong> <span>${escapeHtml(lbl)}</span></button>`;
+              const myRole = forward ? r.a_to_b : r.b_to_a;
+              const theirRole = forward ? r.b_to_a : r.a_to_b;
+              return `
+                <button type="button" class="map-conn-row kind-${escapeHtml(r.kind)}" data-preview-focus="${escapeHtml(oid)}">
+                  <div class="map-conn-top">
+                    <strong>${escapeHtml(other.short_name)}</strong>
+                    <span class="rel-kind-badge kind-${escapeHtml(r.kind)}">${escapeHtml(r.kind)}</span>
+                  </div>
+                  <div class="map-conn-roles">${escapeHtml(myRole)} ⟷ ${escapeHtml(theirRole)}</div>
+                  ${r.context ? `<div class="map-conn-ctx">${escapeHtml(r.context)}</div>` : ""}
+                </button>
+              `;
             }).join("")}
           </div>
         </div>
-      ` : ""}
-      <div class="preview-actions">
-        <button type="button" class="btn-amber" data-open-char="${escapeHtml(char.id)}">Open Full Card</button>
-      </div>
+      ` : `<p class="map-empty">No connections match the current filter.</p>`}
+    </div>
+    <div class="preview-actions">
+      <button type="button" class="btn-amber" data-open-char="${escapeHtml(char.id)}">Open Full Card</button>
     </div>
   `;
 }
@@ -796,70 +826,26 @@ function renderRelationshipMap(body, countEl) {
     `;
   }).join("");
 
-  const focusChar = state.charMap.get(mapFocusId);
-  const focusRels = (state.charRels.get(mapFocusId) || []).filter((r) =>
-    mapKindFilter === "all" || r.kind === mapKindFilter
-  );
   const kinds = ["all", "family", "romance", "rivalry", "mentor", "friendship", "service", "social"];
 
-  const detailHtml = focusChar
-    ? `
-      <div class="map-detail">
-        <div class="map-detail-head">
-          <button type="button" class="map-focus-title" data-open-char="${escapeHtml(focusChar.id)}">
-            <span class="mention-avatar" style="--circle-color:${(state.circleMap.get(focusChar.circle) || {}).color || "#b09662"}">${createAvatarMarkup(focusChar, "mini")}</span>
-            <span>
-              <strong>${escapeHtml(focusChar.display_name)}</strong>
-              <small>${focusRels.length} active connection${focusRels.length === 1 ? "" : "s"} · ${mapLocked ? "locked — click dot again to unlock (u)" : "click any dot to lock its branches"}</small>
-            </span>
-          </button>
-          ${mapLocked ? `<button type="button" class="map-unlock-btn" data-map-unlock="1" title="Release lock (u)">Unlock</button>` : ""}
-        </div>
-        <div class="map-conn-list">
-          ${focusRels.length
-            ? focusRels.map((r) => {
-                const forward = r.a === focusChar.id;
-                const otherId = forward ? r.b : r.a;
-                const other = state.charMap.get(otherId);
-                if (!other) return "";
-                const myRole = forward ? r.a_to_b : r.b_to_a;
-                const theirRole = forward ? r.b_to_a : r.a_to_b;
-                return `
-                  <button type="button" class="map-conn-row kind-${escapeHtml(r.kind)}" data-map-node="${escapeHtml(otherId)}">
-                    <div class="map-conn-top">
-                      <strong>${escapeHtml(other.short_name)}</strong>
-                      <span class="rel-kind-badge kind-${escapeHtml(r.kind)}">${escapeHtml(r.kind)}</span>
-                    </div>
-                    <div class="map-conn-roles">${escapeHtml(myRole)} ⟷ ${escapeHtml(theirRole)}</div>
-                    ${r.context ? `<div class="map-conn-ctx">${escapeHtml(r.context)}</div>` : ""}
-                  </button>
-                `;
-              }).join("")
-            : `<p class="map-empty">No connections match the current filter.</p>`}
-        </div>
-      </div>
-    `
-    : `<p class="map-empty">Hover or click any character node to preview them.</p>`;
-
   body.innerHTML = `
-    <div class="map-controls">
-      <div class="map-filter-row">
-        <button type="button" class="map-chip${!mapScopeScene ? " is-active" : ""}" data-map-scope="all">All Cast</button>
-        <button type="button" class="map-chip${mapScopeScene ? " is-active" : ""}" data-map-scope="scene"${sceneSet.size ? "" : " disabled"}>Current Scene (${sceneSet.size}) <kbd>x</kbd></button>
-      </div>
-      <div class="map-filter-row">
-        <button type="button" class="map-chip${mapCircleFilter === "all" ? " is-active" : ""}" data-map-circle="all">All Circles</button>
-        ${circles.map((cir) => `<button type="button" class="map-chip map-circle-chip${mapCircleFilter === cir.id ? " is-active" : ""}" style="--cir:${cir.color}" data-map-circle="${escapeHtml(cir.id)}"${mapScopeScene ? " disabled" : ""}><span class="cir-dot" style="background:${cir.color}"></span>${escapeHtml(cir.short)}</button>`).join("")}
-      </div>
-      <div class="map-filter-row">
+    <div class="map-toolbar">
+      <button type="button" class="map-chip${!mapScopeScene ? " is-active" : ""}" data-map-scope="all">All</button>
+      <button type="button" class="map-chip${mapScopeScene ? " is-active" : ""}" data-map-scope="scene"${sceneSet.size ? "" : " disabled"}>Scene (${sceneSet.size})</button>
+      <select class="map-select" data-map-select="circle" aria-label="Filter by circle"${mapScopeScene ? " disabled" : ""}>
+        <option value="all"${mapCircleFilter === "all" ? " selected" : ""}>Circle: All</option>
+        ${circles.map((cir) => `<option value="${escapeHtml(cir.id)}"${mapCircleFilter === cir.id ? " selected" : ""}>${escapeHtml(cir.short)}</option>`).join("")}
+      </select>
+      <select class="map-select" data-map-select="kind" aria-label="Filter by relationship type">
         ${kinds.map((k) => {
-          const st = KIND_STYLE[k];
-          const swatch = st ? `<span class="edge-swatch" style="border-top:2px ${st.dash ? "dashed" : "solid"} ${st.color}"></span>` : "";
-          return `<button type="button" class="map-chip kind-${k}${mapKindFilter === k ? " is-active" : ""}" data-map-kind="${k}">${swatch}${k === "all" ? "All Types" : st.label}</button>`;
+          const lbl = k === "all" ? "Type: All" : (KIND_STYLE[k]?.label || k);
+          return `<option value="${k}"${mapKindFilter === k ? " selected" : ""}>${lbl}</option>`;
         }).join("")}
-      </div>
+      </select>
+      <span class="map-count-pill tabular">${visibleRels.length} links</span>
+      ${mapLocked ? `<button type="button" class="map-unlock-btn" data-map-unlock="1" title="Release lock (u)">Unlock</button>` : ""}
     </div>
-    <div class="map-svg-wrap">
+    <div class="map-svg-wrap is-full">
       <svg viewBox="0 0 ${W} ${H}" class="rel-map-svg" role="img" aria-label="Character relationship map">
         <circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="rgba(255,255,255,0.05)" stroke-dasharray="3 4"/>
         ${innerList.length ? `<circle cx="${CX}" cy="${CY}" r="${(R * 0.44).toFixed(1)}" fill="none" stroke="rgba(224,178,108,0.12)" stroke-dasharray="2 4"/>` : ""}
@@ -868,14 +854,15 @@ function renderRelationshipMap(body, countEl) {
         ${nodesSvg}
       </svg>
       <div class="map-legend">
-        <span><i class="lg-solid"></i>direct bond</span>
-        <span><i class="lg-dash"></i>rivalry</span>
-        <span><i class="lg-dot"></i>service / social</span>
-        <span><i class="lg-ring"></i>on stage</span>
-        <span>dot size = story significance</span>
+        <span style="color:var(--rel-family)"><i class="lg-solid" style="border-color:var(--rel-family)"></i>family</span>
+        <span style="color:var(--rel-romance)"><i class="lg-solid" style="border-color:var(--rel-romance)"></i>romance</span>
+        <span style="color:var(--rel-rivalry)"><i class="lg-dash"></i>rivalry</span>
+        <span style="color:var(--rel-mentor)"><i class="lg-solid" style="border-color:var(--rel-mentor)"></i>mentor</span>
+        <span style="color:var(--rel-friendship)"><i class="lg-solid" style="border-color:var(--rel-friendship)"></i>friend</span>
+        <span><i class="lg-dot"></i>service/social</span>
+        <span><i class="lg-ring"></i>scene</span>
       </div>
     </div>
-    ${detailHtml}
   `;
 
   applyMapHighlight(mapHoverId);
@@ -1065,6 +1052,7 @@ function openAtlas(focusSearch = true) {
 
 function closeAtlas() {
   mapHoverId = null;
+  $("atlas-drawer").classList.remove("is-map-mode");
   $("atlas-backdrop").classList.add("hidden");
   $("atlas-drawer").classList.add("hidden");
   $("atlas-preview").classList.add("hidden");
@@ -1541,6 +1529,14 @@ function bindUI() {
   $("atlas-backdrop").addEventListener("click", closeAtlas);
   $("atlas-search").addEventListener("input", () => {
     atlasSelectedIdx = 0;
+    renderAtlasBody();
+  });
+  $("atlas-body").addEventListener("change", (ev) => {
+    const sel = ev.target.closest("[data-map-select]");
+    if (!sel) return;
+    if (sel.dataset.mapSelect === "circle") mapCircleFilter = sel.value;
+    else if (sel.dataset.mapSelect === "kind") mapKindFilter = sel.value;
+    sel.blur();
     renderAtlasBody();
   });
   $("atlas-body").addEventListener("pointerover", (ev) => {
