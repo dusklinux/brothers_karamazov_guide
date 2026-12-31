@@ -561,8 +561,15 @@ function renderAtlasPreview(charId, { isHover = false } = {}) {
   const rels = (state.charRels.get(char.id) || []).slice(0, 8);
   const nicks = (char.nicknames || []).slice(0, 6);
   const variants = (char.variants || []).join(" · ");
-  const isLockedChar = mapLocked && char.id === mapFocusId;
-  const pillText = isLockedChar ? "Locked" : (isHover ? (mapLocked ? "Preview · Click to switch" : "Explore · Click to lock") : "Selected");
+  const isMap = atlasTab === "map" && !$("atlas-search").value.trim();
+  const isLockedChar = isMap && mapLocked && char.id === mapFocusId;
+  const pillText = isLockedChar
+    ? "Locked"
+    : (isHover
+      ? (isMap
+        ? (mapLocked ? "Preview · Click to switch" : "Explore · Click to lock")
+        : "Preview · Click to inspect")
+      : "Selected");
 
   el.classList.remove("hidden");
   el.style.setProperty("--circle-color", circle.color);
@@ -828,6 +835,7 @@ function renderAtlasBody() {
 
   if (!q && atlasTab === "quiz") {
     atlasVisibleIds = [];
+    renderAtlasPreview(null);
     const totalChars = (state.charactersData.characters || []).length;
     const masteredCount = (state.charactersData.characters || []).filter((c) => quizMastery[c.id]).length;
     if (!quizOrder.length) initQuiz(false);
@@ -891,6 +899,7 @@ function renderAtlasBody() {
 
   if (!q && atlasTab === "lookalikes") {
     atlasVisibleIds = [];
+    renderAtlasPreview(null);
     countEl.textContent = "4 traps";
     body.innerHTML = (state.charactersData.lookalikes || []).map((g) => {
       const members = (g.members || []).map((cid) => state.charMap.get(cid)).filter(Boolean).map((c) => {
@@ -918,6 +927,7 @@ function renderAtlasBody() {
 
   if (!q && atlasTab === "rules") {
     atlasVisibleIds = [];
+    renderAtlasPreview(null);
     countEl.textContent = "4 rules";
     body.innerHTML = (state.charactersData.naming_rules || []).map((r) => `
       <div class="ref-card is-rule">
@@ -944,6 +954,7 @@ function renderAtlasBody() {
   countEl.textContent = `${ranked.length}`;
 
   if (!ranked.length) {
+    renderAtlasPreview(null);
     body.innerHTML = `<div class="peek-empty" style="padding:18px;text-align:center">No matches for "${escapeHtml(q)}"</div>`;
     return;
   }
@@ -969,6 +980,7 @@ function renderAtlasBody() {
     frag.appendChild(btn);
   });
   body.replaceChildren(frag);
+  renderAtlasPreview(atlasVisibleIds[atlasSelectedIdx] || null, { isHover: false });
 }
 
 function openAtlas(focusSearch = true) {
@@ -999,6 +1011,7 @@ function moveAtlasSelection(delta) {
   const rows = $("atlas-body").querySelectorAll(".atlas-row");
   rows.forEach((r, i) => r.classList.toggle("is-selected", i === atlasSelectedIdx));
   rows[atlasSelectedIdx]?.scrollIntoView({ block: "nearest" });
+  renderAtlasPreview(atlasVisibleIds[atlasSelectedIdx] || null, { isHover: false });
 }
 
 function applyPalette(name) {
@@ -1433,35 +1446,56 @@ function bindUI() {
     renderAtlasBody();
   });
   $("atlas-body").addEventListener("pointerover", (ev) => {
-    if (atlasTab !== "map") return;
-    const node = ev.target.closest("[data-map-node]");
-    const nextId = node ? node.dataset.mapNode : null;
+    const q = $("atlas-search").value.trim();
+    if (atlasTab === "map" && !q) {
+      const node = ev.target.closest("[data-map-node]");
+      const nextId = node ? node.dataset.mapNode : null;
+      if (nextId === mapHoverId) return;
+      mapHoverId = nextId;
+      applyMapHighlight(mapHoverId);
+      renderAtlasPreview(mapHoverId || mapFocusId, {
+        isHover: Boolean(mapHoverId && (mapHoverId !== mapFocusId || !mapLocked)),
+      });
+      return;
+    }
+    if (!q && (atlasTab === "quiz" || atlasTab === "rules")) return;
+    const row = ev.target.closest("[data-open-char]");
+    const nextId = row ? row.dataset.openChar : null;
     if (nextId === mapHoverId) return;
     mapHoverId = nextId;
-    applyMapHighlight(mapHoverId);
-    renderAtlasPreview(mapHoverId || mapFocusId, {
-      isHover: Boolean(mapHoverId && (mapHoverId !== mapFocusId || !mapLocked)),
-    });
+    if (nextId) {
+      renderAtlasPreview(nextId, { isHover: true });
+    } else {
+      renderAtlasPreview(atlasVisibleIds[atlasSelectedIdx] || null, { isHover: false });
+    }
   });
   $("atlas-body").addEventListener("pointerleave", () => {
-    if (atlasTab !== "map" || !mapHoverId) return;
+    const q = $("atlas-search").value.trim();
+    if (atlasTab === "map" && !q) {
+      if (!mapHoverId) return;
+      mapHoverId = null;
+      applyMapHighlight(null);
+      renderAtlasPreview(mapFocusId, { isHover: false });
+      return;
+    }
     mapHoverId = null;
-    applyMapHighlight(null);
-    renderAtlasPreview(mapFocusId, { isHover: false });
+    if (!q && (atlasTab === "quiz" || atlasTab === "rules")) return;
+    renderAtlasPreview(atlasVisibleIds[atlasSelectedIdx] || null, { isHover: false });
   });
   $("atlas-preview").addEventListener("click", (ev) => {
     const pf = ev.target.closest("[data-preview-focus]");
     if (pf) {
       const targetId = pf.dataset.previewFocus;
-      if (mapLocked && targetId === mapFocusId) {
-        mapLocked = false;
+      const inMap = atlasTab === "map" && !$("atlas-search").value.trim();
+      if (inMap) {
+        if (mapLocked && targetId === mapFocusId) mapLocked = false;
+        else { mapFocusId = targetId; mapLocked = true; }
+        mapHoverId = null;
+        renderAtlasBody();
       } else {
-        mapFocusId = targetId;
-        mapLocked = true;
+        mapHoverId = null;
+        renderAtlasPreview(targetId, { isHover: false });
       }
-      mapHoverId = null;
-      if (atlasTab === "map") renderAtlasBody();
-      else renderAtlasPreview(mapFocusId, { isHover: false });
       return;
     }
     const oc = ev.target.closest("[data-open-char]");
@@ -1525,7 +1559,6 @@ function bindUI() {
     atlasTab = tab.dataset.atlasTab;
     atlasSelectedIdx = 0;
     mapHoverId = null;
-    if (atlasTab !== "map") renderAtlasPreview(null);
     renderAtlasTabs();
     renderAtlasBody();
   });
