@@ -173,7 +173,66 @@ function buildCharacterCard(char, { isHero = false, keyNum = null, isModal = fal
   return el;
 }
 
+let activeBgLayer = 0;
+let currentBgUrl = "";
+const LOCATION_FALLBACKS = {
+  monastery_cell: "monastery_hermitage",
+  market_square: "town_overview",
+  country_road: "town_overview",
+  schoolboys_lane: "town_overview",
+};
+
+export function resolveLocationUrl(locId) {
+  const locs = state.locations || {};
+  if (locId && locs[locId]) return `/${locs[locId]}`;
+  const fb = LOCATION_FALLBACKS[locId];
+  if (fb && locs[fb]) return `/${locs[fb]}`;
+  if (locs.town_overview) return `/${locs.town_overview}`;
+  return "";
+}
+
+export function preloadLocations() {
+  for (const rel of Object.values(state.locations || {})) {
+    const img = new Image();
+    img.decoding = "async";
+    img.src = `/${rel}`;
+  }
+}
+
+export function updateBackdrop(locId) {
+  const url = resolveLocationUrl(locId);
+  if (!url || url === currentBgUrl) return;
+  currentBgUrl = url;
+  const la = document.getElementById("bg-layer-a");
+  const lb = document.getElementById("bg-layer-b");
+  if (!la || !lb) return;
+  const incoming = activeBgLayer === 0 ? lb : la;
+  const outgoing = activeBgLayer === 0 ? la : lb;
+  incoming.style.backgroundImage = `url("${url}")`;
+  // Wait one frame so browser applies image before opacity transition
+  requestAnimationFrame(() => {
+    incoming.classList.add("is-active");
+    outgoing.classList.remove("is-active");
+  });
+  activeBgLayer = 1 - activeBgLayer;
+}
+
+export function renderLocationModal(locId, label) {
+  const url = resolveLocationUrl(locId);
+  if (!url) return false;
+  const content = document.getElementById("modal-content");
+  content.innerHTML = `
+    <div style="padding:18px 20px">
+      <h2 class="modal-heading" style="margin-bottom:10px">${escapeHtml(label || "Location")}</h2>
+      <img class="location-modal-img" src="${escapeHtml(url)}" alt="${escapeHtml(label || "Location")}">
+    </div>
+  `;
+  document.getElementById("modal-backdrop").classList.remove("hidden");
+  return true;
+}
+
 export function renderStage(scene) {
+  updateBackdrop(scene.location_id || "town_overview");
   const grid = document.getElementById("stage-grid");
   const metaRow = document.getElementById("stage-status-bar");
   const modeBadge = document.getElementById("stage-mode-badge");

@@ -892,7 +892,8 @@ def _init_db(conn: sqlite3.Connection) -> None:
             mode TEXT,
             speaking_ids_json TEXT,
             in_scene_ids_json TEXT,
-            mentioned_ids_json TEXT
+            mentioned_ids_json TEXT,
+            location_id TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_scene_spans_time ON scene_spans(start_sec, end_sec);
         CREATE INDEX IF NOT EXISTS idx_sentences_time ON sentences(start_sec);
@@ -910,6 +911,42 @@ class AliasRule:
     tokens: tuple[str, ...]
     char_id: str
     kind: str  # "strong" | "first" | "title" | "ambiguous"
+
+
+_LOCATION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("monastery_cell", re.compile(r"\b(?:elder'?s cell|in the cell|his cell|zosima'?s cell|hermitage cell)\b", re.I)),
+    ("monastery_hermitage", re.compile(r"\b(?:monastery|hermitage|father superior|abbot|cathedral|ferapont|skete|monk'?s)\b", re.I)),
+    ("snegiryov_cottage", re.compile(r"\b(?:snegiryov|staff-captain|izba|ilyusha|arina petrovna|varvara|ninochka)\b", re.I)),
+    ("khokhlakov_estate", re.compile(r"\b(?:khokhlakovas?|madame khokhlakova|mrs khokhlakova|lise'?s room|khokhlakov)\b", re.I)),
+    ("katerina_salon", re.compile(r"\b(?:katerina ivanovna'?s|verkhovtseva'?s|katya'?s|drawing-room|salon)\b", re.I)),
+    ("grushenka_cottage", re.compile(r"\b(?:grushenka'?s|agrafena'?s|svetlova'?s|fenya|foma|samsonov'?s)\b", re.I)),
+    ("town_tavern", re.compile(r"\b(?:tavern|traktir|inn|metropolis|brandy|cognac|beer|billiard|coffee-house)\b", re.I)),
+    ("karamazov_house", re.compile(r"\b(?:fyodor pavlovich'?s|lackeys'? hall|gazebo|arbour|our house|my father'?s house|kitchen|garden fence|smerdyakov)\b", re.I)),
+    ("schoolboys_lane", re.compile(r"\b(?:schoolboys|footbridge|the ditch|the stone|kolya krasotkin|boys)\b", re.I)),
+    ("market_square", re.compile(r"\b(?:market square|bazaar|shops|street|town square)\b", re.I)),
+    ("country_road", re.compile(r"\b(?:troika|carriage|post-chaise|highway|village|woods|birch|road to)\b", re.I)),
+)
+
+
+def _detect_location(para_text: str, active_in_scene: list[str], fallback_loc: str) -> str:
+    for loc_id, pat in _LOCATION_PATTERNS:
+        if pat.search(para_text):
+            return loc_id
+    # Soft cast-based inference when no explicit place noun appears in this paragraph
+    s = set(active_in_scene)
+    if s & {"zosima", "ferapont", "paisy", "iosif", "abbot", "porfiry", "obdorsk_monk"}:
+        return "monastery_hermitage"
+    if s & {"snegiryov", "ilyusha", "arina", "varvara", "nina"}:
+        return "snegiryov_cottage"
+    if s & {"khokhlakova", "lise"}:
+        return "khokhlakov_estate"
+    if s & {"grushenka", "fenya", "foma", "samsonov"}:
+        return "grushenka_cottage"
+    if s & {"katerina"} and not (s & {"grushenka", "fyodor"}):
+        return "katerina_salon"
+    if s & {"fyodor", "grigory", "marfa", "smerdyakov"}:
+        return "karamazov_house"
+    return fallback_loc
 
 
 class CharacterSceneCompiler:
@@ -1108,6 +1145,7 @@ class CharacterSceneCompiler:
         last_speaker: str | None = None
         mentioned_until: dict[str, float] = {}
         recent_quote_densities: list[float] = []
+        current_location = "town_overview"
 
         for para in novel.paragraphs:
             if para.chapter_id != chapter_id_cur:
@@ -1119,6 +1157,7 @@ class CharacterSceneCompiler:
                 last_speaker = None
                 mentioned_until = {}
                 recent_quote_densities = []
+                current_location = "town_overview"
 
             if para.is_scene_break or para.is_time_jump:
                 in_scene = []
@@ -1288,6 +1327,8 @@ class CharacterSceneCompiler:
                 cid for cid, _ in sorted(mentioned_until.items(), key=lambda kv: kv[1], reverse=True)
             ][:6]
 
+            current_location = _detect_location(para.text, active_in_scene, current_location)
+
             raw_spans.append(
                 {
                     "chapter_id": para.chapter_id,
@@ -1297,6 +1338,7 @@ class CharacterSceneCompiler:
                     "speaking": active_speaking,
                     "in_scene": active_in_scene,
                     "mentioned": active_mentioned,
+                    "location_id": current_location,
                 }
             )
 
@@ -1310,6 +1352,7 @@ class CharacterSceneCompiler:
                     and prev["in_scene"] == sp["in_scene"]
                     and prev["speaking"] == sp["speaking"]
                     and prev["mentioned"] == sp["mentioned"]
+                    and prev["location_id"] == sp["location_id"]
                 ):
                     prev["end_sec"] = sp["end_sec"]
                     continue
@@ -1329,6 +1372,7 @@ class CharacterSceneCompiler:
                 json.dumps(sp["speaking"]),
                 json.dumps(sp["in_scene"]),
                 json.dumps(sp["mentioned"]),
+                sp["location_id"],
             )
             for idx, sp in enumerate(merged, start=1)
         ]
@@ -1452,6 +1496,11 @@ def compile_and_commit(
 
     book_rows = [(b.book_idx, b.roman, b.title, 1 if locked else 0) for b in novel.books]
 
+    # Ensure location_id column exists when upgrading an existing timeline.sqlite
+    existing_cols = {r[1] for r in conn.execute("PRAGMA table_info(scene_spans)").fetchall()}
+    if "location_id" not in existing_cols:
+        conn.execute("ALTER TABLE scene_spans ADD COLUMN location_id TEXT DEFAULT 'town_overview';")
+
     # Atomic WAL snapshot swap — live reader never sees partial state
     conn.execute("BEGIN IMMEDIATE;")
     try:
@@ -1462,7 +1511,7 @@ def compile_and_commit(
         conn.executemany("INSERT INTO books VALUES (?, ?, ?, ?);", book_rows)
         conn.executemany("INSERT INTO chapters VALUES (?, ?, ?, ?, ?, ?);", chapter_rows)
         conn.executemany("INSERT INTO sentences VALUES (?, ?, ?, ?, ?, ?);", sent_rows)
-        conn.executemany("INSERT INTO scene_spans VALUES (?, ?, ?, ?, ?, ?, ?, ?);", span_rows)
+        conn.executemany("INSERT INTO scene_spans VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);", span_rows)
         conn.executemany(
             "INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?);",
             [

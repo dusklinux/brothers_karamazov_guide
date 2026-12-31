@@ -15,6 +15,24 @@ lazy import subprocess
 log = logging.getLogger(__name__)
 
 
+_LOCATION_LABELS: frozendict[str, str] = frozendict(
+    {
+        "town_overview": "Provincial Town",
+        "karamazov_house": "Karamazov House",
+        "monastery_hermitage": "Monastery & Hermitage",
+        "monastery_cell": "Elder Zosima's Cell",
+        "katerina_salon": "Katerina's Drawing Room",
+        "grushenka_cottage": "Grushenka's Cottage",
+        "khokhlakov_estate": "Khokhlakova Estate",
+        "snegiryov_cottage": "Snegiryov's Izba",
+        "town_tavern": "Provincial Tavern",
+        "market_square": "Market Square",
+        "country_road": "Country Road",
+        "schoolboys_lane": "Schoolboys' Lane",
+    }
+)
+
+
 @dataclass(frozen=True, slots=True)
 class ChapterRecord:
     chapter_id: int
@@ -107,6 +125,7 @@ class TimelineStore:
         "_conn",
         "_data_version",
         "_has_mode_col",
+        "_has_location_col",
         "_fallback_chapters",
         "_fallback_duration",
         "_chapters",
@@ -130,6 +149,7 @@ class TimelineStore:
         self._conn: sqlite3.Connection | None = None
         self._data_version: int = -1
         self._has_mode_col: bool = False
+        self._has_location_col: bool = False
 
         self._fallback_chapters, self._fallback_duration = _probe_m4b_chapters(
             m4b_path, ffprobe_bin
@@ -221,6 +241,7 @@ class TimelineStore:
             row[1] for row in conn.execute("PRAGMA table_info(scene_spans)").fetchall()
         }
         self._has_mode_col = "mode" in span_cols
+        self._has_location_col = "location_id" in span_cols
 
         meta_map: dict[str, str] = {}
         if "meta" in tables:
@@ -493,6 +514,8 @@ class TimelineStore:
                 "speaking": [],
                 "mentioned": [],
                 "mode": "narration",
+                "location_id": "town_overview",
+                "location_label": _LOCATION_LABELS["town_overview"],
                 "chapter_id": chapter_id,
                 "chapter_label": chapter_label,
                 "book_label": book_label,
@@ -502,9 +525,10 @@ class TimelineStore:
 
         try:
             mode_expr = "mode" if self._has_mode_col else "'scene'"
+            loc_expr = "location_id" if self._has_location_col else "'town_overview'"
             row = self._conn.execute(
                 f"""
-                SELECT chapter_id, {mode_expr}, speaking_ids_json, in_scene_ids_json, mentioned_ids_json
+                SELECT chapter_id, {mode_expr}, speaking_ids_json, in_scene_ids_json, mentioned_ids_json, {loc_expr}
                 FROM scene_spans
                 WHERE start_sec <= ? AND end_sec > ?
                 ORDER BY start_sec DESC
@@ -515,7 +539,7 @@ class TimelineStore:
             if row is None:
                 row = self._conn.execute(
                     f"""
-                    SELECT chapter_id, {mode_expr}, speaking_ids_json, in_scene_ids_json, mentioned_ids_json
+                    SELECT chapter_id, {mode_expr}, speaking_ids_json, in_scene_ids_json, mentioned_ids_json, {loc_expr}
                     FROM scene_spans
                     WHERE start_sec <= ?
                     ORDER BY start_sec DESC
@@ -533,6 +557,8 @@ class TimelineStore:
                 "speaking": [],
                 "mentioned": [],
                 "mode": "narration",
+                "location_id": "town_overview",
+                "location_label": _LOCATION_LABELS["town_overview"],
                 "chapter_id": chapter_id,
                 "chapter_label": chapter_label,
                 "book_label": book_label,
@@ -560,11 +586,17 @@ class TimelineStore:
         if not in_scene and raw_mode != "narration":
             raw_mode = "narration"
 
+        loc_id = str(row[5] or "town_overview")
+        if loc_id not in _LOCATION_LABELS:
+            loc_id = "town_overview"
+
         return {
             "in_scene": in_scene,
             "speaking": speaking,
             "mentioned": mentioned,
             "mode": raw_mode,
+            "location_id": loc_id,
+            "location_label": _LOCATION_LABELS[loc_id],
             "chapter_id": chapter_id,
             "chapter_label": chapter_label,
             "book_label": book_label,

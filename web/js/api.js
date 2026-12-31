@@ -32,6 +32,7 @@ export const state = {
   coverage: {},
   prefs: { peek_enabled: false, peek_paragraph_mode: false },
   charactersData: { meta: {}, circles: [], lookalikes: [], naming_rules: [], characters: [] },
+  locations: {},
   charMap: new Map(),
   circleMap: new Map(),
   lookalikeMap: new Map(),
@@ -77,6 +78,7 @@ export function applyBootstrap(data) {
   state.coverage = data.coverage || {};
   state.prefs = { ...state.prefs, ...(data.prefs || {}) };
   state.charactersData = data.characters_data || state.charactersData;
+  state.locations = data.locations || state.locations;
 
   state.circleMap = new Map(
     (state.charactersData.circles || []).map((c) => [c.id, c])

@@ -18,6 +18,7 @@
           <div id="header-book" class="topbar-book">The Brothers Karamazov</div>
           <div id="header-chapter" class="topbar-chapter">Loading audiobook…</div>
         </div>
+        <button id="location-pill" class="location-pill hidden" type="button" title="View full location illustration"></button>
         <span id="coverage-pill" class="coverage-pill hidden" title="Alignment coverage status"></span>
       </div>
 
@@ -58,6 +59,12 @@
 
     <!-- Main Reactive Character Stage -->
     <main class="main-area">
+      <!-- Dual-buffer atmospheric location backdrop for silky cross-fades -->
+      <div class="backdrop-stack" aria-hidden="true">
+        <div id="bg-layer-a" class="bg-layer"></div>
+        <div id="bg-layer-b" class="bg-layer"></div>
+        <div class="bg-vignette"></div>
+      </div>
       <div class="stage-wrap">
         <div id="stage-status-bar" class="stage-meta-row hidden">
           <span id="stage-mode-badge" class="mode-badge">In Scene</span>

@@ -21,8 +21,10 @@ import {
   renderStage,
   renderCharacterModal,
   renderLookalikeModal,
+  renderLocationModal,
   renderPeek,
   preloadPortraits,
+  preloadLocations,
   createAvatarMarkup,
   escapeHtml,
 } from "./stage.js";
@@ -74,6 +76,14 @@ function updateHeader() {
   $("header-book").textContent = state.scene.book_label || "The Brothers Karamazov";
   $("header-chapter").textContent = state.scene.chapter_label || "Loading…";
   $("btn-chapters-label").textContent = state.scene.chapter_label || "Chapters";
+
+  const locPill = $("location-pill");
+  if (state.scene.location_label && Object.keys(state.locations || {}).length) {
+    locPill.classList.remove("hidden");
+    locPill.textContent = state.scene.location_label;
+  } else {
+    locPill.classList.add("hidden");
+  }
 
   const pill = $("coverage-pill");
   const cov = state.coverage || {};
@@ -985,6 +995,9 @@ function bindUI() {
   $("btn-zen-exit").addEventListener("click", () => toggleZenMode(false));
 
   $("btn-peek").addEventListener("click", togglePeek);
+  $("location-pill").addEventListener("click", () => {
+    renderLocationModal(state.scene.location_id || "town_overview", state.scene.location_label || "Provincial Town");
+  });
   $("btn-peek-close").addEventListener("click", togglePeek);
   $("btn-peek-mode").addEventListener("click", togglePeekMode);
   $("btn-atlas").addEventListener("click", () => openAtlas(true));
@@ -1102,6 +1115,7 @@ async function init() {
   try {
     await bootstrap();
     preloadPortraits();
+    preloadLocations();
     updateHeader();
     renderScrubberTicks();
     updateTransport();

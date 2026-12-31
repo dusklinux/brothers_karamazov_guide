@@ -153,6 +153,16 @@ class CompanionServer:
             except asyncio.QueueFull:
                 pass
 
+    def _scan_locations(self) -> dict[str, str]:
+        loc_dir = self.cfg.web_dir / "locations"
+        if not loc_dir.is_dir():
+            return {}
+        found: dict[str, str] = {}
+        for ext in (".webp", ".jpg", ".jpeg", ".png"):
+            for p in sorted(loc_dir.glob(f"*{ext}")):
+                found.setdefault(p.stem, f"locations/{p.name}")
+        return found
+
     def _broadcast_scene_if_changed(self, *, force: bool = False) -> dict[str, Any]:
         scene = self.timeline.scene_at(self.mpv.position, self.high_water_sec)
         sig = (
@@ -160,6 +170,7 @@ class CompanionServer:
             tuple(scene["speaking"]),
             tuple(scene["mentioned"]),
             scene["mode"],
+            scene.get("location_id"),
             scene["chapter_id"],
             scene["chapter_label"],
             scene["aligned"],
@@ -448,6 +459,7 @@ class CompanionServer:
                     "peek_paragraph_mode": self.peek_paragraph_mode,
                 },
                 "characters_data": self.characters.to_bootstrap_payload(),
+                "locations": self._scan_locations(),
             }
             await self._send_json(writer, 200, payload, head_only=(method == "HEAD"))
             return
