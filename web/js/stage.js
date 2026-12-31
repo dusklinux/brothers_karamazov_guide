@@ -465,7 +465,7 @@ export function renderStageRelations(inSceneIds, force = false) {
         <span class="rel-role-tag">${escapeHtml(active.to_label)}</span>
         <button type="button" class="rel-actor" data-open-char="${escapeHtml(active.to)}">${escapeHtml(shortLabel(bChar))}</button>
         <span class="rel-kind-badge kind-${escapeHtml(active.kind)}">${escapeHtml(kindText)}</span>
-        <button type="button" class="rel-map-btn" data-trigger="open-map" data-map-focus="${escapeHtml(active.from)}" title="Open full interactive Character Relationship Map">Map</button>
+        <button type="button" class="rel-map-btn" data-trigger="open-map" data-map-focus="${escapeHtml(active.from)}" title="Open full interactive Character Relationship Map (M)">Map <kbd>M</kbd></button>
       </div>
       ${active.context ? `<p class="rel-context">${escapeHtml(active.context)}</p>` : ""}
     </div>

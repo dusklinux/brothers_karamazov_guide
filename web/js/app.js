@@ -50,6 +50,7 @@ let mapFocusId = "alexei";
 let mapLocked = false;
 let mapHoverId = null;
 let mapKindFilter = "all";
+let mapCircleFilter = "all";
 let mapScopeScene = false;
 let isDraggingScrubber = false;
 let isDraggingVol = false;
@@ -657,9 +658,12 @@ function renderRelationshipMap(body, countEl) {
     return true;
   });
 
-  const nodes = mapScopeScene && sceneSet.size > 0
+  let nodes = mapScopeScene && sceneSet.size > 0
     ? allChars.filter((c) => sceneSet.has(c.id))
     : allChars;
+  if (!mapScopeScene && mapCircleFilter !== "all") {
+    nodes = nodes.filter((c) => c.circle === mapCircleFilter);
+  }
   const nodeIds = new Set(nodes.map((c) => c.id));
   const visibleRels = rels.filter((r) => nodeIds.has(r.a) && nodeIds.has(r.b));
   if (!nodeIds.has(mapFocusId)) {
@@ -668,12 +672,38 @@ function renderRelationshipMap(body, countEl) {
 
   countEl.textContent = `${visibleRels.length} links`;
 
+  // Semantic visual encoding: color + line weight + dash pattern
+  const KIND_STYLE = {
+    family:     { color: "#e0b26c", widthIdle: 1.25, widthActive: 2.7, dash: "",        label: "Family" },
+    romance:    { color: "#e07a8a", widthIdle: 1.2,  widthActive: 2.5, dash: "",        label: "Romance" },
+    rivalry:    { color: "#e86f4c", widthIdle: 1.2,  widthActive: 2.5, dash: "5 3",     label: "Rivalry" },
+    mentor:     { color: "#6ec4b4", widthIdle: 1.05, widthActive: 2.2, dash: "",        label: "Mentor" },
+    friendship: { color: "#7da8f0", widthIdle: 1.0,  widthActive: 2.0, dash: "",        label: "Friendship" },
+    service:    { color: "#bba374", widthIdle: 0.95, widthActive: 1.9, dash: "2 2.5",   label: "Service" },
+    social:     { color: "#8c877f", widthIdle: 0.8,  widthActive: 1.6, dash: "1.5 3",   label: "Social" },
+  };
+
+  // Compute significance score = narrative priority + live connection degree (works for any audiobook!)
+  const degMap = new Map();
+  for (const r of state.relationships || []) {
+    degMap.set(r.a, (degMap.get(r.a) || 0) + 1);
+    degMap.set(r.b, (degMap.get(r.b) || 0) + 1);
+  }
+  const sigOf = (c) => {
+    const prio = Number(c.priority || 40);
+    const deg = degMap.get(c.id) || 0;
+    return prio * 0.65 + Math.min(deg, 14) * 4.5;
+  };
+  const maxSig = Math.max(1, ...allChars.map(sigOf));
+  const minSig = Math.min(...allChars.map(sigOf));
+  const normSig = (c) => Math.max(0, Math.min(1, (sigOf(c) - minSig) / Math.max(1, maxSig - minSig)));
+
   // Generous viewBox margins so even long names (Marfa Ignatyevna, Khokhlakova) never clip
   const W = 560;
-  const H = 440;
+  const H = 452;
   const CX = W / 2;
-  const CY = H / 2;
-  const R = mapScopeScene && nodes.length <= 4 ? 105 : 148;
+  const CY = H / 2 + 4;
+  const R = mapScopeScene && nodes.length <= 4 ? 105 : 150;
   const circles = state.charactersData.circles || [];
   const ordered = [];
   for (const cir of circles) {
@@ -681,64 +711,87 @@ function renderRelationshipMap(body, countEl) {
   }
   for (const c of nodes) if (!ordered.includes(c)) ordered.push(c);
 
-  const degMap = new Map();
-  for (const r of visibleRels) {
-    degMap.set(r.a, (degMap.get(r.a) || 0) + 1);
-    degMap.set(r.b, (degMap.get(r.b) || 0) + 1);
+  // Split high-significance hubs into an inner core ring when viewing the full cast
+  const innerIds = new Set();
+  if (!mapScopeScene && mapCircleFilter === "all" && ordered.length > 14) {
+    [...ordered]
+      .sort((a, b) => sigOf(b) - sigOf(a))
+      .slice(0, 6)
+      .forEach((c) => innerIds.add(c.id));
   }
+  const outerList = ordered.filter((c) => !innerIds.has(c.id));
+  const innerList = ordered.filter((c) => innerIds.has(c.id));
 
   const pos = new Map();
-  const n = Math.max(1, ordered.length);
-  ordered.forEach((c, idx) => {
-    const angle = (idx / n) * Math.PI * 2 - Math.PI / 2;
-    const isCore = idx < 4 && !mapScopeScene && n > 12;
-    const rr = isCore ? R * 0.44 : R;
-    const ang = isCore ? (idx / 4) * Math.PI * 2 - Math.PI / 4 : angle;
+  const arcSegments = [];
+  const nOuter = Math.max(1, outerList.length);
+  const circleRanges = new Map();
+
+  outerList.forEach((c, idx) => {
+    const angle = (idx / nOuter) * Math.PI * 2 - Math.PI / 2;
     pos.set(c.id, {
-      x: CX + Math.cos(ang) * rr,
-      y: CY + Math.sin(ang) * rr,
-      ang,
+      x: CX + Math.cos(angle) * R,
+      y: CY + Math.sin(angle) * R,
+      ang: angle,
+    });
+    if (!circleRanges.has(c.circle)) circleRanges.set(c.circle, [angle, angle]);
+    else circleRanges.get(c.circle)[1] = angle;
+  });
+
+  innerList.forEach((c, idx) => {
+    const angle = (idx / Math.max(1, innerList.length)) * Math.PI * 2 - Math.PI / 3;
+    pos.set(c.id, {
+      x: CX + Math.cos(angle) * (R * 0.44),
+      y: CY + Math.sin(angle) * (R * 0.44),
+      ang: angle,
     });
   });
 
-  const KIND_COLORS = {
-    family: "#d4a359",
-    romance: "#c97882",
-    rivalry: "#d66d50",
-    mentor: "#7ba39b",
-    friendship: "#889fc2",
-    service: "#a6977c",
-    social: "#8b8378",
-  };
+  // Subtle colored circle arcs around outer ring for instant faction comprehension
+  if (!mapScopeScene && mapCircleFilter === "all" && outerList.length > 8) {
+    const arcR = R + 12;
+    for (const [cid, [a0, a1]] of circleRanges.entries()) {
+      const cir = state.circleMap.get(cid);
+      if (!cir || a1 - a0 < 0.01) continue;
+      const sx = CX + Math.cos(a0) * arcR;
+      const sy = CY + Math.sin(a0) * arcR;
+      const ex = CX + Math.cos(a1) * arcR;
+      const ey = CY + Math.sin(a1) * arcR;
+      const large = a1 - a0 > Math.PI ? 1 : 0;
+      arcSegments.push(`<path d="M ${sx.toFixed(1)} ${sy.toFixed(1)} A ${arcR} ${arcR} 0 ${large} 1 ${ex.toFixed(1)} ${ey.toFixed(1)}" fill="none" stroke="${cir.color}" stroke-width="2.4" stroke-opacity="0.42" stroke-linecap="round"/>`);
+    }
+  }
 
   const edgesSvg = visibleRels.map((r) => {
     const pa = pos.get(r.a);
     const pb = pos.get(r.b);
     if (!pa || !pb) return "";
+    const st = KIND_STYLE[r.kind] || KIND_STYLE.social;
     const mx = (pa.x + pb.x) / 2;
     const my = (pa.y + pb.y) / 2;
     const cx = mx + (CX - mx) * 0.24;
     const cy = my + (CY - my) * 0.24;
-    const stroke = KIND_COLORS[r.kind] || "#8b8378";
-    return `<path class="map-edge" data-edge-a="${escapeHtml(r.a)}" data-edge-b="${escapeHtml(r.b)}" d="M ${pa.x.toFixed(1)} ${pa.y.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${pb.x.toFixed(1)} ${pb.y.toFixed(1)}" fill="none" stroke="${stroke}" />`;
+    const dashAttr = st.dash ? ` stroke-dasharray="${st.dash}"` : "";
+    return `<path class="map-edge kind-${escapeHtml(r.kind)}" data-edge-a="${escapeHtml(r.a)}" data-edge-b="${escapeHtml(r.b)}" style="--edge-w-idle:${st.widthIdle};--edge-w-active:${st.widthActive}" d="M ${pa.x.toFixed(1)} ${pa.y.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${pb.x.toFixed(1)} ${pb.y.toFixed(1)}" fill="none" stroke="${st.color}"${dashAttr} />`;
   }).join("");
 
   const nodesSvg = ordered.map((c) => {
     const p = pos.get(c.id);
     const cir = state.circleMap.get(c.circle) || { color: "#b09662" };
     const isStage = sceneSet.has(c.id);
-    const deg = degMap.get(c.id) || 0;
-    const rad = Math.max(4.8, Math.min(8.2, 4.2 + deg * 0.35));
+    const isHub = innerIds.has(c.id);
+    const s = normSig(c);
+    const rad = isHub ? 8.2 + s * 2.6 : 4.2 + s * 4.4;
     const labelText = String(c.short_name || c.id).split(" (")[0].replace(/^(Capt\.|Lt\.-Col\.|Mme\.|Father|Elder|Dr\.)\s+/, "");
-    const lx = p.x + Math.cos(p.ang) * (rad + 7);
-    const ly = p.y + Math.sin(p.ang) * (rad + 7) + 3;
+    const lx = p.x + Math.cos(p.ang) * (rad + (isHub ? 6 : 8));
+    const ly = p.y + Math.sin(p.ang) * (rad + (isHub ? 6 : 8)) + 3;
     const anchor = Math.cos(p.ang) >= 0.15 ? "start" : (Math.cos(p.ang) <= -0.15 ? "end" : "middle");
     return `
-      <g class="map-node" data-map-node="${escapeHtml(c.id)}" data-on-stage="${isStage ? "1" : "0"}">
-        <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="15" fill="transparent"/>
-        ${isStage ? `<circle class="stage-ring" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${rad + 3.8}" fill="none" stroke="#f4d29b" stroke-width="1.4" stroke-dasharray="2.5 2"/>` : ""}
-        <circle class="node-dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${rad}" fill="${cir.color}" stroke="#141210" stroke-width="1.2"/>
-        <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" fill="#e6dccb" font-size="10.5">${escapeHtml(labelText)}</text>
+      <g class="map-node${isHub ? " is-hub" : ""}" data-map-node="${escapeHtml(c.id)}" data-on-stage="${isStage ? "1" : "0"}">
+        <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${Math.max(14, rad + 6).toFixed(1)}" fill="transparent"/>
+        ${isStage ? `<circle class="stage-ring" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(rad + 4).toFixed(1)}" fill="none" stroke="#f4d29b" stroke-width="1.4" stroke-dasharray="2.5 2"/>` : ""}
+        <circle class="node-dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${rad.toFixed(1)}" fill="${cir.color}" stroke="#141210" stroke-width="${isHub ? 1.6 : 1.1}"/>
+        <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" fill="#e6dccb" font-size="${isHub ? 10.5 : 10}">${escapeHtml(labelText)}</text>
       </g>
     `;
   }).join("");
@@ -757,10 +810,10 @@ function renderRelationshipMap(body, countEl) {
             <span class="mention-avatar" style="--circle-color:${(state.circleMap.get(focusChar.circle) || {}).color || "#b09662"}">${createAvatarMarkup(focusChar, "mini")}</span>
             <span>
               <strong>${escapeHtml(focusChar.display_name)}</strong>
-              <small>${focusRels.length} active connection${focusRels.length === 1 ? "" : "s"} · ${mapLocked ? "locked — click dot again to unlock" : "click any dot to lock its branches"}</small>
+              <small>${focusRels.length} active connection${focusRels.length === 1 ? "" : "s"} · ${mapLocked ? "locked — click dot again to unlock (u)" : "click any dot to lock its branches"}</small>
             </span>
           </button>
-          ${mapLocked ? `<button type="button" class="map-unlock-btn" data-map-unlock="1" title="Release lock so hovering explores freely">Unlock</button>` : ""}
+          ${mapLocked ? `<button type="button" class="map-unlock-btn" data-map-unlock="1" title="Release lock (u)">Unlock</button>` : ""}
         </div>
         <div class="map-conn-list">
           ${focusRels.length
@@ -792,18 +845,35 @@ function renderRelationshipMap(body, countEl) {
     <div class="map-controls">
       <div class="map-filter-row">
         <button type="button" class="map-chip${!mapScopeScene ? " is-active" : ""}" data-map-scope="all">All Cast</button>
-        <button type="button" class="map-chip${mapScopeScene ? " is-active" : ""}" data-map-scope="scene"${sceneSet.size ? "" : " disabled"}>Current Scene (${sceneSet.size})</button>
+        <button type="button" class="map-chip${mapScopeScene ? " is-active" : ""}" data-map-scope="scene"${sceneSet.size ? "" : " disabled"}>Current Scene (${sceneSet.size}) <kbd>x</kbd></button>
       </div>
       <div class="map-filter-row">
-        ${kinds.map((k) => `<button type="button" class="map-chip kind-${k}${mapKindFilter === k ? " is-active" : ""}" data-map-kind="${k}">${k === "all" ? "All Types" : k[0].toUpperCase() + k.slice(1)}</button>`).join("")}
+        <button type="button" class="map-chip${mapCircleFilter === "all" ? " is-active" : ""}" data-map-circle="all">All Circles</button>
+        ${circles.map((cir) => `<button type="button" class="map-chip map-circle-chip${mapCircleFilter === cir.id ? " is-active" : ""}" style="--cir:${cir.color}" data-map-circle="${escapeHtml(cir.id)}"${mapScopeScene ? " disabled" : ""}><span class="cir-dot" style="background:${cir.color}"></span>${escapeHtml(cir.short)}</button>`).join("")}
+      </div>
+      <div class="map-filter-row">
+        ${kinds.map((k) => {
+          const st = KIND_STYLE[k];
+          const swatch = st ? `<span class="edge-swatch" style="border-top:2px ${st.dash ? "dashed" : "solid"} ${st.color}"></span>` : "";
+          return `<button type="button" class="map-chip kind-${k}${mapKindFilter === k ? " is-active" : ""}" data-map-kind="${k}">${swatch}${k === "all" ? "All Types" : st.label}</button>`;
+        }).join("")}
       </div>
     </div>
     <div class="map-svg-wrap">
       <svg viewBox="0 0 ${W} ${H}" class="rel-map-svg" role="img" aria-label="Character relationship map">
-        <circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 4"/>
+        <circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="rgba(255,255,255,0.05)" stroke-dasharray="3 4"/>
+        ${innerList.length ? `<circle cx="${CX}" cy="${CY}" r="${(R * 0.44).toFixed(1)}" fill="none" stroke="rgba(224,178,108,0.12)" stroke-dasharray="2 4"/>` : ""}
+        ${arcSegments.join("")}
         ${edgesSvg}
         ${nodesSvg}
       </svg>
+      <div class="map-legend">
+        <span><i class="lg-solid"></i>direct bond</span>
+        <span><i class="lg-dash"></i>rivalry</span>
+        <span><i class="lg-dot"></i>service / social</span>
+        <span><i class="lg-ring"></i>on stage</span>
+        <span>dot size = story significance</span>
+      </div>
     </div>
     ${detailHtml}
   `;
@@ -1189,6 +1259,12 @@ function bindKeyboard() {
 
     // Atlas navigation mode when drawer is open
     if (isAtlasOpen()) {
+      if (atlasTab === "map" && !$("atlas-search").value.trim()) {
+        if (ev.key === "u") { ev.preventDefault(); mapLocked = false; mapHoverId = null; renderAtlasBody(); showToast("Map unlocked (free explore)"); return; }
+        if (ev.key === "x") { ev.preventDefault(); mapScopeScene = !mapScopeScene; renderAtlasBody(); return; }
+        if (ev.key === "Enter" && mapFocusId) { ev.preventDefault(); renderCharacterModal(mapFocusId); return; }
+        if (ev.key === "M") { ev.preventDefault(); closeAtlas(); return; }
+      }
       if (atlasTab === "quiz" && !$("atlas-search").value.trim() && quizOrder.length) {
         if (ev.key === "j" || ev.key === "ArrowDown") { ev.preventDefault(); quizIdx = (quizIdx + 1) % quizOrder.length; quizRevealed = false; renderAtlasBody(); return; }
         if (ev.key === "k" || ev.key === "ArrowUp") { ev.preventDefault(); quizIdx = (quizIdx - 1 + quizOrder.length) % quizOrder.length; quizRevealed = false; renderAtlasBody(); return; }
@@ -1347,6 +1423,28 @@ function bindKeyboard() {
         ev.preventDefault();
         openAtlas(true);
         break;
+      case "M":
+        ev.preventDefault();
+        openAtlasMap((state.scene.in_scene || [])[0] || mapFocusId);
+        break;
+      case "q":
+        ev.preventDefault();
+        atlasTab = "quiz";
+        openAtlas(false);
+        break;
+      case "w":
+        ev.preventDefault();
+        renderLocationModal(state.scene.location_id || "town_overview", state.scene.location_label || "Provincial Town");
+        break;
+      case "v": {
+        ev.preventDefault();
+        const order = ["ember", "woodland", "ocean"];
+        const cur = document.documentElement.dataset.palette || "ember";
+        const next = order[(order.indexOf(cur) + 1) % order.length];
+        applyPalette(next);
+        showToast(`Palette: ${next[0].toUpperCase() + next.slice(1)}`);
+        break;
+      }
       case "c":
         ev.preventDefault();
         toggleChapterPopover();
@@ -1524,9 +1622,16 @@ function bindUI() {
       renderAtlasBody();
       return;
     }
+    const mapCircle = ev.target.closest("[data-map-circle]");
+    if (mapCircle) {
+      mapCircleFilter = mapCircle.dataset.mapCircle;
+      renderAtlasBody();
+      return;
+    }
     const mapScope = ev.target.closest("[data-map-scope]");
     if (mapScope) {
       mapScopeScene = mapScope.dataset.mapScope === "scene";
+      if (mapScopeScene) mapCircleFilter = "all";
       renderAtlasBody();
       return;
     }
