@@ -2868,3 +2868,92 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
     width: calc(100vw - 592px);
   }
 }
+
+/* ==========================================================================
+   Theme-Synced Select Dropdowns (Ember / Woodland / Ocean)
+   ========================================================================== */
+
+select {
+  color-scheme: dark;
+  accent-color: var(--accent-amber);
+}
+
+select option {
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+}
+
+select option:checked,
+select option:hover,
+select option:focus {
+  background: var(--accent-amber-soft) linear-gradient(0deg, var(--accent-amber-soft), var(--accent-amber-soft));
+  color: var(--accent-amber);
+}
+
+@supports (appearance: base-select) {
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+
+  select {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding-right: 8px;
+  }
+
+  select::picker-icon {
+    color: var(--text-muted);
+    font-size: 10px;
+    transition: transform 150ms ease, color 150ms ease;
+  }
+
+  select:open::picker-icon {
+    color: var(--accent-amber);
+    transform: rotate(180deg);
+  }
+
+  ::picker(select) {
+    margin-top: 4px;
+    padding: 4px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-lg);
+    color: var(--text-primary);
+    min-width: anchor-size(width);
+  }
+
+  select option {
+    padding: 6px 10px;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    transition: background 110ms ease, color 110ms ease;
+  }
+
+  select option:hover,
+  select option:focus-visible {
+    background: color-mix(in srgb, var(--accent-amber) 18%, var(--bg-card));
+    color: var(--text-primary);
+    outline: none;
+  }
+
+  select option:checked {
+    background: var(--accent-amber-soft);
+    color: var(--accent-amber);
+    font-weight: 600;
+  }
+
+  select option::checkmark {
+    color: var(--accent-amber);
+    font-size: 11px;
+  }
+}
