@@ -22,6 +22,15 @@
       </div>
 
       <div class="topbar-actions">
+        <select id="palette-select" class="palette-select" aria-label="Dark color palette" title="Switch dark color palette">
+          <option value="ember">Ember</option>
+          <option value="woodland">Woodland</option>
+          <option value="ocean">Ocean</option>
+        </select>
+        <button id="btn-zen" class="tool-btn icon-only" type="button" title="Toggle Zen focus mode (f)" aria-label="Toggle Zen focus mode">
+          <span class="btn-label">Zen</span>
+          <kbd>f</kbd>
+        </button>
         <button id="btn-peek" class="tool-btn" type="button" title="Toggle spoken line peek (t)">
           <span class="btn-label">Line Peek</span>
           <kbd>t</kbd>
@@ -246,6 +255,7 @@
           <div class="shortcut-row"><span class="keys"><kbd>1</kbd>–<kbd>9</kbd></span><span>Inspect visible stage / mentioned card</span></div>
           <div class="shortcut-row"><span class="keys"><kbd>t</kbd> / <kbd>p</kbd></span><span>Toggle spoken text / Paragraph size</span></div>
           <div class="shortcut-row"><span class="keys"><kbd>c</kbd></span><span>Toggle spoiler-masked Chapters</span></div>
+          <div class="shortcut-row"><span class="keys"><kbd>f</kbd></span><span>Toggle Zen focus mode (hide bars)</span></div>
           <div class="shortcut-row"><span class="keys"><kbd>?</kbd> / <kbd>Esc</kbd></span><span>Shortcuts legend / Close overlay</span></div>
         </div>
       </div>
@@ -254,6 +264,11 @@
 
   <!-- Tactile Action Toast -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Subtle Zen Mode Restore Pill -->
+  <button id="btn-zen-exit" class="zen-exit hidden" type="button" title="Exit Zen focus mode (f or Esc)">
+    Show bars <kbd>f</kbd>
+  </button>
 
   <!-- Clean Shutdown / Disconnected Banner -->
   <div id="shutdown-overlay" class="shutdown-overlay hidden" role="alert">

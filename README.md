@@ -46,6 +46,7 @@ Uses your local `dusky_granite` (`dusky_worker`) on the **NVIDIA GeForce RTX 305
 | `/` or `a` | Open & search Character Atlas / Name Decoder |
 | `1`–`9` | Inspect visible stage / mentioned character card |
 | `t` / `p` | Toggle playhead-capped spoken text / switch 2 lines ↔ Paragraph view |
+| `f` | Toggle Zen focus mode (hide top/bottom bars) |
 | `c` | Toggle spoiler-masked Chapters popover |
 | `?` / `Esc` | Shortcut legend / Close active overlay |
 
