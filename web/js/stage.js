@@ -12,21 +12,47 @@ let currentMentionKey = "";
 let currentRelKey = "";
 let selectedRelPair = "";
 let lastPeekSig = "";
-let preloadedPortraits = false;
+let backgroundPreloadStarted = false;
 
 const FLUID_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 const REDUCED_MOTION = () =>
   typeof window !== "undefined" &&
   window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-export function preloadPortraits() {
-  if (preloadedPortraits) return;
-  preloadedPortraits = true;
+export function startBackgroundPreload() {
+  if (backgroundPreloadStarted) return;
+  backgroundPreloadStarted = true;
+  const urls = [];
+  for (const rel of Object.values(state.locations || {})) {
+    const u = `/${rel}`;
+    if (u !== currentBgUrl) urls.push(u);
+  }
   for (const char of state.charMap.values()) {
-    if (!char.portrait_url) continue;
+    if (char.portrait_url) urls.push(char.portrait_url);
+  }
+  if (!urls.length) return;
+
+  let cursor = 0;
+  const CONCURRENCY = 2;
+  const schedule = (fn, timeout) => {
+    if (typeof window.requestIdleCallback === "function") {
+      window.requestIdleCallback(fn, { timeout });
+    } else {
+      window.setTimeout(fn, 35);
+    }
+  };
+  const loadNext = () => {
+    if (cursor >= urls.length) return;
+    const url = urls[cursor++];
     const img = new Image();
     img.decoding = "async";
-    img.src = char.portrait_url;
+    const done = () => schedule(loadNext, 500);
+    img.onload = done;
+    img.onerror = done;
+    img.src = url;
+  };
+  for (let i = 0; i < Math.min(CONCURRENCY, urls.length); i++) {
+    schedule(loadNext, 600);
   }
 }
 
@@ -201,6 +227,7 @@ function buildCharacterCard(char, { isHero = false, keyNum = null, isModal = fal
 let activeBgLayer = 0;
 let currentBgUrl = "";
 let bgSwapRaf = 0;
+let bgSwapToken = 0;
 const LOCATION_FALLBACKS = {
   monastery_cell: "monastery_hermitage",
   market_square: "town_overview",
@@ -217,14 +244,6 @@ export function resolveLocationUrl(locId) {
   return "";
 }
 
-export function preloadLocations() {
-  for (const rel of Object.values(state.locations || {})) {
-    const img = new Image();
-    img.decoding = "async";
-    img.src = `/${rel}`;
-  }
-}
-
 export function updateBackdrop(locId) {
   const url = resolveLocationUrl(locId);
   if (!url || url === currentBgUrl) return;
@@ -236,16 +255,29 @@ export function updateBackdrop(locId) {
     cancelAnimationFrame(bgSwapRaf);
     bgSwapRaf = 0;
   }
-  const incoming = activeBgLayer === 0 ? lb : la;
-  const outgoing = activeBgLayer === 0 ? la : lb;
-  incoming.style.backgroundImage = `url("${url}")`;
-  // Wait one frame so browser applies image before opacity transition
-  bgSwapRaf = requestAnimationFrame(() => {
-    bgSwapRaf = 0;
-    incoming.classList.add("is-active");
-    outgoing.classList.remove("is-active");
-    activeBgLayer = 1 - activeBgLayer;
-  });
+  const token = ++bgSwapToken;
+  const commitSwap = () => {
+    if (token !== bgSwapToken) return;
+    const incoming = activeBgLayer === 0 ? lb : la;
+    const outgoing = activeBgLayer === 0 ? la : lb;
+    incoming.style.backgroundImage = `url("${url}")`;
+    // Wait one frame so browser applies image before opacity transition
+    bgSwapRaf = requestAnimationFrame(() => {
+      bgSwapRaf = 0;
+      if (token !== bgSwapToken) return;
+      incoming.classList.add("is-active");
+      outgoing.classList.remove("is-active");
+      activeBgLayer = 1 - activeBgLayer;
+    });
+  };
+  const img = new Image();
+  img.decoding = "async";
+  img.src = url;
+  if (typeof img.decode === "function") {
+    img.decode().then(commitSwap, commitSwap);
+  } else {
+    commitSwap();
+  }
 }
 
 export function renderLocationModal(locId, label) {

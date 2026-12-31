@@ -27,8 +27,7 @@ import {
   renderPeek,
   clearCardCache,
   resetPeekSig,
-  preloadPortraits,
-  preloadLocations,
+  startBackgroundPreload,
   createAvatarMarkup,
   escapeHtml,
 } from "./stage.js";
@@ -44,6 +43,8 @@ let peekLeadSec = 1.5;
 let peekLatestStart = null;
 let peekNextStart = null;
 let lastPausedState = true;
+let lastSpeedState = 1.0;
+let lastStageSceneKey = "";
 let lastGTap = 0;
 let atlasTab = "all";
 let atlasSelectedIdx = 0;
@@ -251,6 +252,7 @@ function toggleChapterPopover() {
   if (opening) {
     closeStaticDropdowns();
     $("quit-popover").classList.add("hidden");
+    if (isAtlasOpen()) closeAtlas();
   }
   pop.classList.toggle("hidden");
   if (opening) {
@@ -686,9 +688,8 @@ function resolveMapLabelCollisions(svg, focusId) {
   const vb = svg.viewBox?.baseVal;
   const W = vb && vb.width ? vb.width : 600;
   const H = vb && vb.height ? vb.height : 468;
-  const CY = H / 2;
 
-  const items = [];
+  const visible = [];
   svg.querySelectorAll(".map-node").forEach((node) => {
     const txt = node.querySelector("text");
     if (!txt || txt.style.opacity === "0") return;
@@ -696,13 +697,18 @@ function resolveMapLabelCollisions(svg, focusId) {
     const by = Number(txt.dataset.by);
     txt.setAttribute("x", bx.toFixed(1));
     txt.setAttribute("y", by.toFixed(1));
+    visible.push({ node, txt, bx, by });
+  });
+
+  const items = [];
+  for (const { node, txt, bx, by } of visible) {
     let bb;
     try {
       bb = txt.getBBox();
     } catch {
-      return;
+      continue;
     }
-    if (!bb || !bb.width) return;
+    if (!bb || !bb.width) continue;
     const anchor = txt.getAttribute("text-anchor") || "start";
     const leftOff = anchor === "end" ? -bb.width : (anchor === "middle" ? -bb.width / 2 : 0);
     items.push({
@@ -721,7 +727,7 @@ function resolveMapLabelCollisions(svg, focusId) {
       topOff: bb.y - by,
       fixed: node.dataset.mapNode === focusId,
     });
-  });
+  }
 
   const boundsOf = (it) => ({
     l: it.x + it.leftOff - 3,
@@ -1055,7 +1061,12 @@ function renderRelationshipMap(body, countEl) {
 }
 
 function openAtlasMap(focusId) {
+  $("atlas-search").value = "";
   if (focusId && state.charMap.has(focusId)) {
+    const ch = state.charMap.get(focusId);
+    if (mapCircleFilter !== "all" && ch && ch.circle !== mapCircleFilter) {
+      mapCircleFilter = "all";
+    }
     mapFocusId = focusId;
     mapLocked = true;
   }
@@ -1226,6 +1237,14 @@ function renderAtlasBody() {
 }
 
 function openAtlas(focusSearch = true) {
+  $("modal-backdrop").classList.add("hidden");
+  $("shortcuts-backdrop").classList.add("hidden");
+  $("chapter-popover").classList.add("hidden");
+  $("quit-popover").classList.add("hidden");
+  closeStaticDropdowns();
+  if (focusSearch && atlasTab === "map") {
+    atlasTab = "all";
+  }
   $("atlas-backdrop").classList.remove("hidden");
   $("atlas-drawer").classList.remove("hidden");
   renderAtlasTabs();
@@ -1374,6 +1393,10 @@ function bindScrubber() {
     isDraggingScrubber = false;
     scrubPreviewSec = null;
     if (scrub.hasPointerCapture?.(ev.pointerId)) scrub.releasePointerCapture(ev.pointerId);
+    const rect = scrub.getBoundingClientRect();
+    if (ev.clientX < rect.left || ev.clientX > rect.right || ev.clientY < rect.top || ev.clientY > rect.bottom) {
+      tooltip.classList.add("hidden");
+    }
     const { sec } = posFromEvent(ev);
     queueSeekAbsolute(sec, () => updateTransport());
   });
@@ -1497,7 +1520,16 @@ function bindKeyboard() {
         renderCharacterModal(atlasVisibleIds[atlasSelectedIdx]);
         return;
       }
-      if (ev.key === "/" || ev.key === "a") { ev.preventDefault(); $("atlas-search").focus(); return; }
+      if (ev.key === "/" || ev.key === "a") {
+        ev.preventDefault();
+        if (atlasTab === "map") {
+          atlasTab = "all";
+          renderAtlasTabs();
+          renderAtlasBody();
+        }
+        $("atlas-search").focus();
+        return;
+      }
       if (ev.key === "G") {
         ev.preventDefault();
         atlasSelectedIdx = Math.max(0, atlasVisibleIds.length - 1);
@@ -1644,6 +1676,7 @@ function bindKeyboard() {
         break;
       case "q":
         ev.preventDefault();
+        $("atlas-search").value = "";
         atlasTab = "quiz";
         openAtlas(false);
         break;
@@ -1719,7 +1752,7 @@ function bindUI() {
   volSlider.addEventListener("change", (ev) => ev.target.blur());
   volSlider.addEventListener("input", (ev) => {
     const v = Number(ev.target.value);
-    $("volume-val").textContent = `${v}%`;
+    if (!state.player.mute) $("volume-val").textContent = `${v}%`;
     pendingVol = v;
     if (volTimer === null) {
       volTimer = window.setTimeout(() => {
@@ -1833,10 +1866,25 @@ function bindUI() {
       const targetId = pf.dataset.previewFocus;
       const inMap = atlasTab === "map" && !$("atlas-search").value.trim();
       if (inMap) {
-        if (mapLocked && targetId === mapFocusId) mapLocked = false;
-        else { mapFocusId = targetId; mapLocked = true; }
-        mapHoverId = null;
-        syncMapLockUI();
+        if (mapLocked && targetId === mapFocusId) {
+          mapLocked = false;
+          mapHoverId = null;
+          syncMapLockUI();
+        } else {
+          mapFocusId = targetId;
+          mapLocked = true;
+          mapHoverId = null;
+          const hasNode = Boolean(
+            $("atlas-body").querySelector(`.map-node[data-map-node="${CSS.escape(targetId)}"]`)
+          );
+          if (!hasNode) {
+            mapCircleFilter = "all";
+            mapScopeScene = false;
+            renderAtlasBody();
+          } else {
+            syncMapLockUI();
+          }
+        }
       } else {
         mapHoverId = null;
         const foundIdx = atlasVisibleIds.indexOf(targetId);
@@ -1848,11 +1896,12 @@ function bindUI() {
         }
         renderAtlasPreview(targetId, { isHover: false });
       }
-      return;
     }
-    const oc = ev.target.closest("[data-open-char]");
-    if (oc) {
-      renderCharacterModal(oc.dataset.openChar);
+  });
+  $("atlas-body").addEventListener("dblclick", (ev) => {
+    const mapNode = ev.target.closest("[data-map-node]");
+    if (mapNode) {
+      renderCharacterModal(mapNode.dataset.mapNode);
     }
   });
   $("atlas-body").addEventListener("click", (ev) => {
@@ -1936,6 +1985,7 @@ function bindUI() {
   $("atlas-tabs").addEventListener("click", (ev) => {
     const tab = ev.target.closest("[data-atlas-tab]");
     if (!tab) return;
+    $("atlas-search").value = "";
     atlasTab = tab.dataset.atlasTab;
     atlasSelectedIdx = 0;
     mapHoverId = null;
@@ -2040,8 +2090,8 @@ async function init() {
   try {
     await bootstrap();
     lastPausedState = Boolean(state.player.paused);
-    preloadPortraits();
-    preloadLocations();
+    lastSpeedState = Number(state.player.speed || 1);
+    lastStageSceneKey = (state.scene.in_scene || []).join(",");
     updateHeader();
     renderScrubberTicks();
     updateTransport();
@@ -2049,13 +2099,22 @@ async function init() {
     renderChapters();
     applyPeekVisibility();
 
+    const preloadFallback = window.setTimeout(startBackgroundPreload, 1500);
     connectEvents({
+      onOpen: () => {
+        clearTimeout(preloadFallback);
+        startBackgroundPreload();
+      },
       onTick: (p) => {
         const wasPaused = lastPausedState;
-        lastPausedState = Boolean(p.paused);
+        const nextPaused = Boolean(p.paused);
+        const nextSpeed = Number(p.speed || 1);
+        const speedChanged = Math.abs(nextSpeed - lastSpeedState) > 0.001;
+        lastPausedState = nextPaused;
+        lastSpeedState = nextSpeed;
         updateTransport(p);
         if (state.prefs.peek_enabled) {
-          if (wasPaused && !lastPausedState) refreshPeek();
+          if (wasPaused !== nextPaused || (!nextPaused && speedChanged)) refreshPeek();
           else maybeSyncPeekOnTick(p.position);
         }
       },
@@ -2063,6 +2122,13 @@ async function init() {
         visibleOrder = renderStage(scene);
         updateHeader();
         if (!$("chapter-popover").classList.contains("hidden")) renderChapters();
+        const stageKey = (scene.in_scene || []).join(",");
+        if (stageKey !== lastStageSceneKey) {
+          lastStageSceneKey = stageKey;
+          if (isAtlasOpen() && atlasTab === "map" && !$("atlas-search").value.trim()) {
+            renderAtlasBody();
+          }
+        }
         if (state.prefs.peek_enabled) refreshPeek();
       },
       onReconnect: async () => {
@@ -2071,6 +2137,8 @@ async function init() {
           clearCardCache();
           resetPeekSig();
           lastPausedState = Boolean(state.player.paused);
+          lastSpeedState = Number(state.player.speed || 1);
+          lastStageSceneKey = (state.scene.in_scene || []).join(",");
           updateHeader();
           renderScrubberTicks();
           updateTransport();
@@ -2087,8 +2155,15 @@ async function init() {
       },
       onRelationships: () => {
         renderStageRelations(state.scene.in_scene || [], true);
-        if (atlasTab === "map" && !$("atlas-drawer").classList.contains("hidden")) {
-          renderAtlasBody();
+        if (isAtlasOpen()) {
+          const q = $("atlas-search").value.trim();
+          if (atlasTab === "map" && !q) {
+            renderAtlasBody();
+          } else if (q || atlasTab === "all" || atlasTab.startsWith("circle:")) {
+            renderAtlasPreview(mapHoverId || atlasVisibleIds[atlasSelectedIdx] || null, {
+              isHover: Boolean(mapHoverId),
+            });
+          }
         }
       },
       onTimeline: () => {

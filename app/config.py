@@ -44,6 +44,20 @@ def _default_mpv_socket(port: int = 8790) -> Path:
     return Path(f"/tmp/karamazov-mpv-{os.getuid()}{suffix}.sock")
 
 
+def _default_state_db(data_dir: Path) -> Path:
+    default = data_dir / "state.sqlite"
+    if default.exists():
+        if os.access(default, os.W_OK) and os.access(data_dir, os.W_OK):
+            return default
+    elif data_dir.is_dir() and os.access(data_dir, os.W_OK):
+        return default
+    elif not data_dir.exists() and os.access(data_dir.parent, os.W_OK):
+        return default
+    xdg_state = os.environ.get("XDG_STATE_HOME")
+    base = Path(xdg_state).expanduser() if xdg_state else Path.home() / ".local" / "state"
+    return (base / "karamazov" / "state.sqlite").resolve()
+
+
 def _candidate_asset_dirs(project_dir: Path) -> list[Path]:
     """Build ordered, deduplicated search directories with zero hardcoded usernames."""
     home = Path.home()
@@ -86,26 +100,27 @@ def _discover_file(
     prefer_terms: tuple[str, ...] = (),
 ) -> Path | None:
     """Find the best matching file by extension across candidate directories."""
-    matches: list[Path] = []
-    for directory in dirs:
+    matches: list[tuple[int, Path]] = []
+    for dir_idx, directory in enumerate(dirs):
         try:
             for entry in sorted(directory.iterdir()):
                 if entry.is_file() and entry.suffix.lower() == suffix:
-                    matches.append(entry)
+                    matches.append((dir_idx, entry))
         except OSError:
             continue
 
     if not matches:
         return None
     if not prefer_terms:
-        return matches[0]
+        return matches[0][1]
 
-    def _score(path: Path) -> tuple[int, int]:
+    def _score(item: tuple[int, Path]) -> tuple[int, int, int]:
+        dir_idx, path = item
         low = path.name.lower()
         hits = sum(1 for term in prefer_terms if term in low)
-        return (hits, len(path.name))
+        return (hits, -dir_idx, len(path.name))
 
-    return max(matches, key=_score)
+    return max(matches, key=_score)[1]
 
 
 def _read_json_config(config_path: Path) -> dict[str, Any]:
@@ -127,8 +142,10 @@ def _resolve_path(
     fallback: Path | None,
 ) -> Path | None:
     for raw in (cli_val, os.environ.get(env_key), cfg.get(cfg_key)):
-        if raw:
-            return Path(str(raw)).expanduser().resolve()
+        if raw is not None:
+            cleaned = str(raw).strip()
+            if cleaned:
+                return Path(cleaned).expanduser().resolve()
     return fallback
 
 
@@ -221,6 +238,15 @@ def load_config(
     )
     assert sock is not None
 
+    state_db = _resolve_path(
+        None,
+        "KARAMAZOV_STATE_DB",
+        cfg,
+        "state_db",
+        _default_state_db(data_dir),
+    )
+    assert state_db is not None
+
     return AppConfig(
         project_dir=root,
         data_dir=data_dir,
@@ -228,7 +254,7 @@ def load_config(
         portraits_dir=portraits_dir,
         characters_json=data_dir / "characters.json",
         timeline_db=data_dir / "timeline.sqlite",
-        state_db=data_dir / "state.sqlite",
+        state_db=state_db,
         audiobook_m4b=m4b,
         epub_path=epub,
         mpv_bin=_resolve_str(None, "KARAMAZOV_MPV_BIN", cfg, "mpv_bin", "mpv"),

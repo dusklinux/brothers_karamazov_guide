@@ -128,6 +128,7 @@ class TimelineStore:
         "_data_version",
         "_has_mode_col",
         "_has_location_col",
+        "_fallback_loaded",
         "_fallback_chapters",
         "_fallback_duration",
         "_chapters",
@@ -135,6 +136,7 @@ class TimelineStore:
         "_chapters_by_id",
         "_book_first_start",
         "_coverage",
+        "_span_cache",
     )
 
     def __init__(
@@ -154,19 +156,36 @@ class TimelineStore:
         self._data_version: int = -1
         self._has_mode_col: bool = False
         self._has_location_col: bool = False
+        self._fallback_loaded: bool = False
+        self._fallback_chapters: list[ChapterRecord] = []
+        self._fallback_duration: float = 0.0
 
-        self._fallback_chapters, self._fallback_duration = _probe_m4b_chapters(
-            m4b_path, ffprobe_bin
-        )
-        self._chapters: tuple[ChapterRecord, ...] = tuple(self._fallback_chapters)
-        self._chapter_starts: tuple[float, ...] = tuple(c.start_sec for c in self._chapters)
-        self._chapters_by_id: frozendict[int, ChapterRecord] = frozendict(
-            {c.chapter_id: c for c in self._chapters}
-        )
+        self._chapters: tuple[ChapterRecord, ...] = ()
+        self._chapter_starts: tuple[float, ...] = ()
+        self._chapters_by_id: frozendict[int, ChapterRecord] = frozendict()
         self._book_first_start: frozendict[int, float] = frozendict()
         self._coverage: dict[str, Any] = self._empty_coverage()
+        self._span_cache: tuple[
+            float,
+            float,
+            int | None,
+            str,
+            tuple[str, ...],
+            tuple[str, ...],
+            tuple[str, ...],
+            str,
+        ] | None = None
 
-        self._try_open_and_load()
+        if not self._try_open_and_load():
+            self._apply_fallback()
+
+    def _ensure_fallback_loaded(self) -> None:
+        if self._fallback_loaded:
+            return
+        self._fallback_loaded = True
+        self._fallback_chapters, self._fallback_duration = _probe_m4b_chapters(
+            self._m4b_path, self._ffprobe_bin
+        )
 
     def _empty_coverage(self) -> dict[str, Any]:
         return {
@@ -183,6 +202,7 @@ class TimelineStore:
         }
 
     def _close_conn(self) -> None:
+        self._span_cache = None
         if self._conn is not None:
             try:
                 self._conn.close()
@@ -237,6 +257,8 @@ class TimelineStore:
             return False
 
     def _apply_fallback(self) -> None:
+        self._span_cache = None
+        self._ensure_fallback_loaded()
         self._chapters = tuple(self._fallback_chapters)
         self._chapter_starts = tuple(c.start_sec for c in self._chapters)
         self._chapters_by_id = frozendict({c.chapter_id: c for c in self._chapters})
@@ -342,7 +364,11 @@ class TimelineStore:
             if conn.in_transaction:
                 conn.execute("COMMIT")
 
-        duration_sec = float(meta_map.get("m4b_duration") or self._fallback_duration or 0.0)
+        self._span_cache = None
+        duration_sec = float(meta_map.get("m4b_duration") or 0.0)
+        if duration_sec <= 0.0:
+            self._ensure_fallback_loaded()
+            duration_sec = self._fallback_duration
 
         if records and span_count > 0:
             self._chapters = tuple(records)
@@ -595,41 +621,93 @@ class TimelineStore:
                 "coverage_end_sec": cov_end,
             }
 
-        try:
-            mode_expr = "mode" if self._has_mode_col else "'scene'"
-            loc_expr = "location_id" if self._has_location_col else "'town_overview'"
-            row = self._conn.execute(
-                f"""
-                SELECT chapter_id, {mode_expr}, speaking_ids_json, in_scene_ids_json, mentioned_ids_json, {loc_expr}
-                FROM scene_spans
-                WHERE start_sec <= ?
-                ORDER BY start_sec DESC
-                LIMIT 1
-                """,
-                (pos_sec,),
-            ).fetchone()
-        except sqlite3.Error as exc:
-            log.warning("scene_spans query failed: %s", exc)
-            row = None
+        cached = self._span_cache
+        if cached is not None and cached[0] <= pos_sec < cached[1]:
+            _, _, span_ch_id, raw_mode, speaking_t, in_scene_t, mentioned_t, loc_id = cached
+        else:
+            try:
+                mode_expr = "mode" if self._has_mode_col else "'scene'"
+                loc_expr = "location_id" if self._has_location_col else "'town_overview'"
+                row = self._conn.execute(
+                    f"""
+                    SELECT start_sec, chapter_id, {mode_expr}, speaking_ids_json, in_scene_ids_json, mentioned_ids_json, {loc_expr}
+                    FROM scene_spans
+                    WHERE start_sec <= ?
+                    ORDER BY start_sec DESC
+                    LIMIT 1
+                    """,
+                    (pos_sec,),
+                ).fetchone()
+            except sqlite3.Error as exc:
+                log.warning("scene_spans query failed: %s", exc)
+                row = None
 
-        if row is None:
-            return {
-                "in_scene": [],
-                "speaking": [],
-                "mentioned": [],
-                "mode": "narration",
-                "location_id": "town_overview",
-                "location_label": _LOCATION_LABELS["town_overview"],
-                "chapter_id": chapter_id,
-                "chapter_label": chapter_label,
-                "book_label": book_label,
-                "aligned": True,
-                "coverage_end_sec": cov_end,
-            }
+            if row is None:
+                return {
+                    "in_scene": [],
+                    "speaking": [],
+                    "mentioned": [],
+                    "mode": "narration",
+                    "location_id": "town_overview",
+                    "location_label": _LOCATION_LABELS["town_overview"],
+                    "chapter_id": chapter_id,
+                    "chapter_label": chapter_label,
+                    "book_label": book_label,
+                    "aligned": True,
+                    "coverage_end_sec": cov_end,
+                }
 
-        span_ch_id = int(row[0]) if row[0] is not None else chapter_id
-        if span_ch_id is not None and span_ch_id in self._chapters_by_id:
-            span_ch = self._chapters_by_id[span_ch_id]
+            span_start = float(row[0])
+            try:
+                next_row = self._conn.execute(
+                    """
+                    SELECT start_sec
+                    FROM scene_spans
+                    WHERE start_sec > ?
+                    ORDER BY start_sec ASC
+                    LIMIT 1
+                    """,
+                    (span_start,),
+                ).fetchone()
+                next_start = float(next_row[0]) if next_row is not None else float("inf")
+            except sqlite3.Error:
+                next_start = span_start
+
+            span_ch_id = int(row[1]) if row[1] is not None else None
+            speaking_list = self._filter_char_ids(row[3])
+            in_scene_list = self._filter_char_ids(row[4])
+            mentioned_list = self._filter_char_ids(row[5])
+            # Keep mentioned strictly disjoint from in_scene for clean two-tier stage display.
+            in_scene_set = set(in_scene_list)
+            mentioned_list = [cid for cid in mentioned_list if cid not in in_scene_set]
+
+            raw_mode = str(row[2] or "scene").lower()
+            if raw_mode not in ("scene", "focus", "narration"):
+                raw_mode = "scene" if in_scene_list else "narration"
+            if not in_scene_list and raw_mode != "narration":
+                raw_mode = "narration"
+
+            loc_id = str(row[6] or "town_overview")
+            if loc_id not in _LOCATION_LABELS:
+                loc_id = "town_overview"
+
+            speaking_t = tuple(speaking_list)
+            in_scene_t = tuple(in_scene_list)
+            mentioned_t = tuple(mentioned_list)
+            self._span_cache = (
+                span_start,
+                next_start,
+                span_ch_id,
+                raw_mode,
+                speaking_t,
+                in_scene_t,
+                mentioned_t,
+                loc_id,
+            )
+
+        effective_ch_id = span_ch_id if span_ch_id is not None else chapter_id
+        if effective_ch_id is not None and effective_ch_id in self._chapters_by_id:
+            span_ch = self._chapters_by_id[effective_ch_id]
             span_ui = self._format_chapter_entry(
                 span_ch,
                 high_water_sec,
@@ -639,27 +717,10 @@ class TimelineStore:
             chapter_label = span_ui["label"]
             book_label = span_ui["book_title"]
 
-        speaking = self._filter_char_ids(row[2])
-        in_scene = self._filter_char_ids(row[3])
-        mentioned = self._filter_char_ids(row[4])
-        # Keep mentioned strictly disjoint from in_scene for clean two-tier stage display.
-        in_scene_set = set(in_scene)
-        mentioned = [cid for cid in mentioned if cid not in in_scene_set]
-
-        raw_mode = str(row[1] or "scene").lower()
-        if raw_mode not in ("scene", "focus", "narration"):
-            raw_mode = "scene" if in_scene else "narration"
-        if not in_scene and raw_mode != "narration":
-            raw_mode = "narration"
-
-        loc_id = str(row[5] or "town_overview")
-        if loc_id not in _LOCATION_LABELS:
-            loc_id = "town_overview"
-
         return {
-            "in_scene": in_scene,
-            "speaking": speaking,
-            "mentioned": mentioned,
+            "in_scene": list(in_scene_t),
+            "speaking": list(speaking_t),
+            "mentioned": list(mentioned_t),
             "mode": raw_mode,
             "location_id": loc_id,
             "location_label": _LOCATION_LABELS[loc_id],

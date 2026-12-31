@@ -8,7 +8,12 @@ LOG_FILE="$STATE_DIR/server.log"
 resolve_config_defaults() {
     HOST="${KARAMAZOV_HOST:-}"
     PORT="${KARAMAZOV_PORT:-}"
-    local cfg="$SCRIPT_DIR/data/config.json"
+    local cfg="${KARAMAZOV_CONFIG:-$SCRIPT_DIR/data/config.json}"
+    if [[ "$cfg" == "~" ]]; then
+        cfg="$HOME"
+    elif [[ "$cfg" == "~/"* ]]; then
+        cfg="${HOME}${cfg:1}"
+    fi
     if [[ ( -z "$HOST" || -z "$PORT" ) && -f "$cfg" ]]; then
         local cfg_host="" cfg_port=""
         {
@@ -201,16 +206,23 @@ case "$MODE" in
             fi
         fi
 
-        (
-            cd "$SCRIPT_DIR"
-            nohup python3 -m app.server --host "$HOST" --port "$PORT" >>"$LOG_FILE" 2>&1 </dev/null 9>&- &
-        )
+        cd "$SCRIPT_DIR"
+        nohup python3 -m app.server --host "$HOST" --port "$PORT" >>"$LOG_FILE" 2>&1 </dev/null 9>&- &
+        server_pid=$!
+        disown "$server_pid" 2>/dev/null || true
 
         for _ in {1..50}; do
             if is_healthy; then
                 echo "Started at $BASE_URL (log: $LOG_FILE)"
                 open_url
                 exit 0
+            fi
+            if ! { IFS= read -r proc_stat <"/proc/${server_pid}/stat"; } 2>/dev/null; then
+                break
+            fi
+            proc_rest="${proc_stat##*) }"
+            if [[ "${proc_rest:0:1}" == "Z" ]]; then
+                break
             fi
             sleep 0.1
         done

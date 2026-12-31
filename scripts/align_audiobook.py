@@ -593,6 +593,9 @@ def parse_epub(epub_path: Path) -> ParsedNovel:
                 cur_ch.word_end = len(norm_words)
             book.word_end = len(norm_words)
 
+    # Drop empty section-header chapters (zero words) before per-book chapter_num disambiguation
+    chapters = [ch for ch in chapters if ch.word_end > ch.word_start]
+
     # Disambiguate colliding subsection chapter_num values (e.g. Book VI) without touching other books
     chs_by_book: dict[int, list[ChapterMeta]] = defaultdict(list)
     for ch in chapters:
@@ -901,7 +904,11 @@ class DuskyWorkerClient:
                 last_err = f"{label}: worker exited early"
                 rf.close()
                 parent.close()
-                proc.wait(timeout=5)
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
                 continue
             ready = json.loads(line)
             if ready.get("ok"):
@@ -957,34 +964,40 @@ class DuskyWorkerClient:
             return str(obj.get("text") or "").strip()
 
     def close(self) -> None:
-        if self._sock is not None and self._rf is not None:
-            try:
-                self._sock.sendall(b'{"op":"shutdown","request_id":"bye"}\n')
-                self._rf.readline()
-            except OSError:
-                pass
-        if self._rf is not None:
-            try:
-                self._rf.close()
-            except OSError:
-                pass
-            self._rf = None
-        if self._sock is not None:
-            try:
-                self._sock.close()
-            except OSError:
-                pass
-            self._sock = None
-        if self._proc is not None:
-            try:
-                self._proc.wait(timeout=8)
-            except subprocess.TimeoutExpired:
-                self._proc.terminate()
-                self._proc.wait(timeout=5)
-            self._proc = None
-        if self._td is not None:
-            self._td.cleanup()
-            self._td = None
+        try:
+            if self._sock is not None and self._rf is not None:
+                try:
+                    self._sock.sendall(b'{"op":"shutdown","request_id":"bye"}\n')
+                    self._rf.readline()
+                except OSError:
+                    pass
+            if self._rf is not None:
+                try:
+                    self._rf.close()
+                except OSError:
+                    pass
+                self._rf = None
+            if self._sock is not None:
+                try:
+                    self._sock.close()
+                except OSError:
+                    pass
+                self._sock = None
+            if self._proc is not None:
+                try:
+                    self._proc.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    self._proc.terminate()
+                    try:
+                        self._proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        self._proc.kill()
+                        self._proc.wait()
+                self._proc = None
+        finally:
+            if self._td is not None:
+                self._td.cleanup()
+                self._td = None
 
 
 def _extract_pcm_clip(
@@ -1736,16 +1749,35 @@ class CharacterSceneCompiler:
             merged.append(sp)
             bridged_sec = 0.0
 
-        # Pass 2: suppress brief A -> B -> A location blips (< 25s) within the same chapter
-        for idx in range(1, len(merged) - 1):
-            prev_sp, cur_sp, next_sp = merged[idx - 1], merged[idx], merged[idx + 1]
-            if (
-                prev_sp["chapter_id"] == cur_sp["chapter_id"] == next_sp["chapter_id"]
-                and prev_sp["location_id"] == next_sp["location_id"]
-                and cur_sp["location_id"] != prev_sp["location_id"]
-                and (cur_sp["end_sec"] - cur_sp["start_sec"]) < 25.0
+        # Pass 2: suppress brief A -> B... -> A location runs (< 25s total) within the same chapter
+        runs: list[tuple[int, int, int, str]] = []
+        idx = 0
+        while idx < len(merged):
+            ch_id = merged[idx]["chapter_id"]
+            loc_id = merged[idx]["location_id"]
+            end_idx = idx + 1
+            while (
+                end_idx < len(merged)
+                and merged[end_idx]["chapter_id"] == ch_id
+                and merged[end_idx]["location_id"] == loc_id
             ):
-                cur_sp["location_id"] = prev_sp["location_id"]
+                end_idx += 1
+            runs.append((idx, end_idx, ch_id, loc_id))
+            idx = end_idx
+
+        for r_idx in range(1, len(runs) - 1):
+            _, _, prev_ch, prev_loc = runs[r_idx - 1]
+            r_start, r_end, cur_ch, cur_loc = runs[r_idx]
+            _, _, next_ch, next_loc = runs[r_idx + 1]
+            run_dur = merged[r_end - 1]["end_sec"] - merged[r_start]["start_sec"]
+            if (
+                prev_ch == cur_ch == next_ch
+                and prev_loc == next_loc
+                and cur_loc != prev_loc
+                and run_dur < 25.0
+            ):
+                for k in range(r_start, r_end):
+                    merged[k]["location_id"] = prev_loc
 
         # Pass 3: coalesce any spans made identical by blip suppression
         final_spans: list[dict] = []
@@ -1841,11 +1873,24 @@ def _interpolate_times(
 
 def _repair_outliers(anchors: list[tuple[float, int, float]]) -> list[tuple[float, int]]:
     """Keep strictly monotonic anchors consistent with plausible speaking speed."""
-    if len(anchors) < 3:
-        return [(t, w) for t, w, _ in anchors]
+    ordered = sorted(anchors, key=lambda x: x[0])
+    if len(ordered) < 3:
+        return [(t, w) for t, w, _ in ordered]
+
+    start_idx = 0
+    for i in range(len(ordered) - 1):
+        ti, wi, _ = ordered[i]
+        for j in range(i + 1, min(len(ordered), i + 6)):
+            dt = ordered[j][0] - ti
+            if dt > 0 and 0.8 <= (ordered[j][1] - wi) / dt <= 5.2:
+                start_idx = i
+                break
+        else:
+            continue
+        break
+
     good: list[tuple[float, int]] = []
-    # Find longest consistent monotonic chain greedily with median wps check
-    for t, w, sc in sorted(anchors, key=lambda x: x[0]):
+    for t, w, _sc in ordered[start_idx:]:
         if not good:
             good.append((t, w))
             continue
@@ -2011,6 +2056,9 @@ def compile_and_commit(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Align Brothers Karamazov EPUB to M4B via GPU dusky_granite")
+    parser.add_argument("--config", default=None, help="Path to optional config.json")
+    parser.add_argument("--m4b", default=None, help="Path to audiobook .m4b file")
+    parser.add_argument("--epub", default=None, help="Path to matching David McDuff .epub file")
     parser.add_argument("--step", type=float, default=60.0, help="Anchor interval in seconds (default: 60)")
     parser.add_argument("--clip", type=float, default=18.0, help="Anchor clip duration in seconds (default: 18)")
     parser.add_argument("--gpu", choices=("nvidia", "intel", "auto", "cpu"), default="nvidia", help="Preferred GPU backend")
@@ -2019,7 +2067,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="Parse EPUB and report counts only")
     args = parser.parse_args(argv)
 
-    cfg = load_config()
+    cfg = load_config(
+        config_file=args.config,
+        audiobook_m4b=args.m4b,
+        epub_path=args.epub,
+    )
     if cfg.audiobook_m4b is None or not cfg.audiobook_m4b.is_file():
         print("Error: audiobook .m4b not found", file=sys.stderr)
         return 1

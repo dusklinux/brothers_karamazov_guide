@@ -48,6 +48,8 @@ export const state = {
 
 let seekTimer = null;
 let pendingSeekPos = null;
+let pendingSeekCb = null;
+let seekSeq = 0;
 let eventSource = null;
 let reconnectDelay = 500;
 let stopped = false;
@@ -139,6 +141,8 @@ export function cancelPendingSeek() {
     seekTimer = null;
   }
   pendingSeekPos = null;
+  pendingSeekCb = null;
+  seekSeq += 1;
   state.optimisticPos = null;
   state.seekLockUntil = 0;
 }
@@ -191,6 +195,31 @@ export function effectivePosition() {
   return Number(state.player.position || 0);
 }
 
+function dispatchSeek(pos, onOptimistic) {
+  const seq = ++seekSeq;
+  control("seek_abs", { position: pos }).catch(() => {
+    if (seq === seekSeq) {
+      state.optimisticPos = null;
+      state.seekLockUntil = 0;
+      onOptimistic?.(Number(state.player.position || 0));
+    }
+  });
+}
+
+function scheduleSeekFlush() {
+  seekTimer = window.setTimeout(() => {
+    seekTimer = null;
+    if (pendingSeekPos !== null) {
+      const trailing = pendingSeekPos;
+      const cb = pendingSeekCb;
+      pendingSeekPos = null;
+      pendingSeekCb = null;
+      dispatchSeek(trailing, cb);
+      scheduleSeekFlush();
+    }
+  }, 75);
+}
+
 /**
  * Optimistic seek coalescer: updates UI immediately, fires first tap right away,
  * then coalesces held/repeated seeks into one seek_abs per 75ms.
@@ -201,20 +230,16 @@ export function queueSeekAbsolute(targetSec, onOptimistic) {
   state.optimisticPos = clamped;
   state.seekLockUntil = performance.now() + 350;
   pendingSeekPos = clamped;
+  pendingSeekCb = onOptimistic || null;
   if (onOptimistic) onOptimistic(clamped);
 
   if (seekTimer === null) {
     const sendNow = pendingSeekPos;
+    const cb = pendingSeekCb;
     pendingSeekPos = null;
-    control("seek_abs", { position: sendNow }).catch(() => {});
-    seekTimer = window.setTimeout(() => {
-      seekTimer = null;
-      if (pendingSeekPos !== null) {
-        const trailing = pendingSeekPos;
-        pendingSeekPos = null;
-        control("seek_abs", { position: trailing }).catch(() => {});
-      }
-    }, 75);
+    pendingSeekCb = null;
+    dispatchSeek(sendNow, cb);
+    scheduleSeekFlush();
   }
 }
 
@@ -232,6 +257,7 @@ export function connectEvents(handlers) {
 
   es.onopen = () => {
     reconnectDelay = 500;
+    handlers.onOpen?.();
     if (hasConnectedOnce) {
       handlers.onReconnect?.();
     }

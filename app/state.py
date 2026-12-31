@@ -86,6 +86,20 @@ class StateStore:
             (time.time(),),
         )
 
+    @staticmethod
+    def _row_to_state(row: tuple[object, ...]) -> PlaybackState:
+        return PlaybackState(
+            position_sec=max(0.0, float(row[0])),  # type: ignore[arg-type]
+            high_water_sec=max(0.0, float(row[1])),  # type: ignore[arg-type]
+            volume=max(0.0, min(150.0, float(row[2]))),  # type: ignore[arg-type]
+            mute=bool(row[3]),
+            speed=max(0.5, min(2.5, float(row[4]))),  # type: ignore[arg-type]
+            peek_enabled=bool(row[5]),
+            peek_paragraph_mode=bool(row[6]),
+            trim_silence=bool(row[7]),
+            updated_at=float(row[8]),  # type: ignore[arg-type]
+        )
+
     def load(self) -> PlaybackState:
         row = self._conn.execute(
             """
@@ -96,17 +110,7 @@ class StateStore:
         ).fetchone()
         if row is None:
             return PlaybackState(0.0, 0.0, 100.0, False, 1.0, False, False, False, time.time())
-        return PlaybackState(
-            position_sec=max(0.0, float(row[0])),
-            high_water_sec=max(0.0, float(row[1])),
-            volume=max(0.0, min(150.0, float(row[2]))),
-            mute=bool(row[3]),
-            speed=max(0.5, min(2.5, float(row[4]))),
-            peek_enabled=bool(row[5]),
-            peek_paragraph_mode=bool(row[6]),
-            trim_silence=bool(row[7]),
-            updated_at=float(row[8]),
-        )
+        return self._row_to_state(row)
 
     def update(
         self,
@@ -161,33 +165,25 @@ class StateStore:
         ).fetchone()
         if row is None:
             return self.load()
-        return PlaybackState(
-            position_sec=max(0.0, float(row[0])),
-            high_water_sec=max(0.0, float(row[1])),
-            volume=max(0.0, min(150.0, float(row[2]))),
-            mute=bool(row[3]),
-            speed=max(0.5, min(2.5, float(row[4]))),
-            peek_enabled=bool(row[5]),
-            peek_paragraph_mode=bool(row[6]),
-            trim_silence=bool(row[7]),
-            updated_at=float(row[8]),
-        )
+        return self._row_to_state(row)
 
     def reset_high_water(self, pos_sec: float) -> PlaybackState:
         """Explicitly lower/set high_water_sec (anti-accidental-scrub spoiler safeguard)."""
         clamped = max(0.0, float(pos_sec))
         now = time.time()
-        self._conn.execute("BEGIN IMMEDIATE")
-        try:
-            self._conn.execute(
-                "UPDATE playback_state SET high_water_sec = ?, updated_at = ? WHERE id = 1",
-                (clamped, now),
-            )
-            self._conn.execute("COMMIT")
+        row = self._conn.execute(
+            """
+            UPDATE playback_state
+            SET high_water_sec = ?, updated_at = ?
+            WHERE id = 1
+            RETURNING position_sec, high_water_sec, volume, mute, speed,
+                      peek_enabled, peek_paragraph_mode, trim_silence, updated_at
+            """,
+            (clamped, now),
+        ).fetchone()
+        if row is None:
             return self.load()
-        except Exception:
-            self._conn.execute("ROLLBACK")
-            raise
+        return self._row_to_state(row)
 
     def close(self) -> None:
         self._conn.close()

@@ -1023,13 +1023,14 @@
       "priority": 28,
       "match": {
         "strong": [
-          "former betrothed",
-          "that officer",
-          "the officer"
+          "former betrothed"
         ],
         "first": [],
         "titles": [],
-        "ambiguous": []
+        "ambiguous": [
+          "that officer",
+          "the officer"
+        ]
       }
     },
     {
@@ -2917,7 +2918,7 @@
           "a_to_b": "Mother",
           "b_to_a": "Elder daughter",
           "label": "Mother & daughter",
-          "context": "Mother of Varvara Snegiryov."
+          "context": "Mother of Varvara Snegiryova."
         }
       ]
     },
@@ -2931,7 +2932,7 @@
           "a_to_b": "Mother",
           "b_to_a": "Younger daughter",
           "label": "Mother & daughter",
-          "context": "Mother of Nina Snegiryov."
+          "context": "Mother of Nina Snegiryova."
         }
       ]
     },

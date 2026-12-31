@@ -76,11 +76,38 @@ def _format_sse(event: str, payload: Any) -> bytes:
     return f"event: {event}\ndata: {data}\n\n".encode("utf-8")
 
 
+def _parse_finite_float(raw: Any, name: str) -> float:
+    if isinstance(raw, bool):
+        raise ValueError(f"{name}: bool not allowed")
+    val = float(raw)
+    if not math.isfinite(val):
+        raise ValueError(f"{name}: must be finite")
+    return val
+
+
+def _parse_strict_int(raw: Any, name: str) -> int:
+    if isinstance(raw, bool):
+        raise ValueError(f"{name}: bool not allowed")
+    if isinstance(raw, int):
+        return raw
+    if isinstance(raw, str):
+        return int(raw.strip())
+    raise ValueError(f"{name}: expected integer")
+
+
 class CompanionServer:
     """Coordinates mpv IPC, SQLite state, read-only timeline, and HTTP/SSE clients."""
 
     def __init__(self, cfg: AppConfig) -> None:
+        if cfg.audiobook_m4b is None or not cfg.audiobook_m4b.is_file():
+            raise FileNotFoundError(
+                "Audiobook .m4b not found. Pass --m4b or set KARAMAZOV_M4B / data/config.json."
+            )
+        if resolve_executable(cfg.mpv_bin) is None:
+            raise FileNotFoundError(f"mpv executable not found: {cfg.mpv_bin}")
+
         self.cfg = cfg
+        self._web_root: Path = cfg.web_dir.resolve()
         self.characters = CharacterRegistry(cfg.characters_json, cfg.portraits_dir)
         self.state_store = StateStore(cfg.state_db)
         self.saved = self.state_store.load()
@@ -90,13 +117,6 @@ class CompanionServer:
             cfg.ffprobe_bin,
             self.characters.valid_ids,
         )
-
-        if cfg.audiobook_m4b is None or not cfg.audiobook_m4b.is_file():
-            raise FileNotFoundError(
-                "Audiobook .m4b not found. Pass --m4b or set KARAMAZOV_M4B / data/config.json."
-            )
-        if resolve_executable(cfg.mpv_bin) is None:
-            raise FileNotFoundError(f"mpv executable not found: {cfg.mpv_bin}")
 
         self.mpv = MpvController(
             mpv_bin=cfg.mpv_bin,
@@ -348,24 +368,29 @@ class CompanionServer:
             await asyncio.sleep(_STATE_FLUSH_INTERVAL_SEC)
             self._flush_state(force=False)
 
+    def _check_timeline_reload(self) -> bool:
+        if not self.timeline.check_reload():
+            return False
+        log.info("Detected live timeline.sqlite update; refreshing chapters & scene.")
+        self._unlocked_chapter_count = self._count_unlocked_chapters(self.high_water_sec)
+        self._broadcast(
+            "timeline_updated",
+            {"coverage": self.timeline.coverage_info()},
+        )
+        self._broadcast(
+            "chapters_updated",
+            {
+                "high_water_sec": round(self.high_water_sec, 3),
+                "chapters": self.timeline.chapters_for_ui(self.high_water_sec),
+            },
+        )
+        self._broadcast_scene_if_changed(force=True)
+        return True
+
     async def _timeline_reload_loop(self) -> None:
         while not self._stopping:
             await asyncio.sleep(_TIMELINE_RELOAD_INTERVAL_SEC)
-            if self.timeline.check_reload():
-                log.info("Detected live timeline.sqlite update; refreshing chapters & scene.")
-                self._unlocked_chapter_count = self._count_unlocked_chapters(self.high_water_sec)
-                self._broadcast(
-                    "timeline_updated",
-                    {"coverage": self.timeline.coverage_info()},
-                )
-                self._broadcast(
-                    "chapters_updated",
-                    {
-                        "high_water_sec": round(self.high_water_sec, 3),
-                        "chapters": self.timeline.chapters_for_ui(self.high_water_sec),
-                    },
-                )
-                self._broadcast_scene_if_changed(force=True)
+            self._check_timeline_reload()
 
     async def start(self) -> None:
         await self.mpv.start()
@@ -392,9 +417,7 @@ class CompanionServer:
         await self._shutdown_event.wait()
 
     def request_shutdown(self) -> None:
-        if not self._stopping:
-            self._stopping = True
-            self._shutdown_event.set()
+        self._shutdown_event.set()
 
     async def shutdown(self) -> None:
         # 1. Notify live SSE tabs BEFORE flipping _stopping so frames flush cleanly.
@@ -549,7 +572,7 @@ class CompanionServer:
 
         if path == "/api/bootstrap" and method in ("GET", "HEAD"):
             self.characters.refresh_portraits()
-            self.timeline.check_reload()
+            self._check_timeline_reload()
             payload = {
                 "player": self._player_payload(),
                 "scene": self.timeline.scene_at(self.mpv.position, self.high_water_sec),
@@ -621,17 +644,10 @@ class CompanionServer:
         if path == "/api/highwater/reset":
             target = self.mpv.position
             if "position" in data and data["position"] is not None:
-                raw_pos = data["position"]
-                if isinstance(raw_pos, bool):
-                    await self._send_json(writer, 400, {"error": "invalid position: bool not allowed"})
-                    return
                 try:
-                    req_pos = float(raw_pos)
+                    req_pos = _parse_finite_float(data["position"], "position")
                 except (ValueError, TypeError) as exc:
-                    await self._send_json(writer, 400, {"error": f"invalid position: {exc}"})
-                    return
-                if not math.isfinite(req_pos):
-                    await self._send_json(writer, 400, {"error": "invalid position: must be finite"})
+                    await self._send_json(writer, 400, {"error": f"invalid {exc}"})
                     return
                 # Never allow setting high-water ahead of current playhead via reset.
                 target = max(0.0, min(self.mpv.position, req_pos))
@@ -686,19 +702,19 @@ class CompanionServer:
                     await self.mpv.set_pause(bool(data.get("paused", True)))
                     self._play_streak_start = None
                 case "seek_rel":
-                    await self.mpv.seek_rel(float(data.get("delta", 0.0)))
+                    await self.mpv.seek_rel(_parse_finite_float(data.get("delta", 0.0), "delta"))
                     seek_performed = True
                 case "seek_abs":
-                    await self.mpv.seek_abs(float(data.get("position", 0.0)))
+                    await self.mpv.seek_abs(_parse_finite_float(data.get("position", 0.0), "position"))
                     seek_performed = True
                 case "volume_rel":
-                    await self.mpv.volume_rel(float(data.get("delta", 0.0)))
+                    await self.mpv.volume_rel(_parse_finite_float(data.get("delta", 0.0), "delta"))
                 case "set_volume":
-                    await self.mpv.set_volume(float(data.get("volume", 100.0)))
+                    await self.mpv.set_volume(_parse_finite_float(data.get("volume", 100.0), "volume"))
                 case "toggle_mute":
                     await self.mpv.toggle_mute()
                 case "set_speed":
-                    await self.mpv.set_speed(float(data.get("speed", 1.0)))
+                    await self.mpv.set_speed(_parse_finite_float(data.get("speed", 1.0), "speed"))
                 case "toggle_loop":
                     await self.mpv.toggle_loop()
                 case "toggle_trim_silence":
@@ -710,11 +726,13 @@ class CompanionServer:
                 case "jump_chapter":
                     target_sec: float | None = None
                     if "chapter_id" in data and data["chapter_id"] is not None:
-                        ch = self.timeline.chapter_by_id(int(data["chapter_id"]))
+                        ch = self.timeline.chapter_by_id(
+                            _parse_strict_int(data["chapter_id"], "chapter_id")
+                        )
                         if ch is not None:
                             target_sec = ch.start_sec
-                    if target_sec is None and "start_sec" in data:
-                        target_sec = float(data["start_sec"])
+                    if target_sec is None and "start_sec" in data and data["start_sec"] is not None:
+                        target_sec = _parse_finite_float(data["start_sec"], "start_sec")
                     if target_sec is None:
                         await self._send_json(writer, 404, {"error": "chapter not found"})
                         return
@@ -782,11 +800,12 @@ class CompanionServer:
         await asyncio.wait_for(writer.drain(), timeout=5.0)
 
         eof_task: asyncio.Task[bytes] = asyncio.create_task(reader.read(1))
+        get_task: asyncio.Task[tuple[str, bytes]] | None = None
         try:
             while True:
                 if self._stopping and queue.empty():
                     break
-                get_task: asyncio.Task[tuple[str, bytes]] = asyncio.create_task(queue.get())
+                get_task = asyncio.create_task(queue.get())
                 done, pending = await asyncio.wait(
                     {get_task, eof_task},
                     timeout=_SSE_KEEPALIVE_SEC,
@@ -798,6 +817,7 @@ class CompanionServer:
                         await get_task
                     except asyncio.CancelledError:
                         pass
+                    get_task = None
                     if self._stopping:
                         break
                     writer.write(b": keepalive\n\n")
@@ -810,8 +830,10 @@ class CompanionServer:
                             await get_task
                         except asyncio.CancelledError:
                             pass
+                    get_task = None
                     break
                 event, frame = get_task.result()
+                get_task = None
                 writer.write(frame)
                 await asyncio.wait_for(writer.drain(), timeout=5.0)
                 if event == "shutdown":
@@ -819,6 +841,12 @@ class CompanionServer:
         except (BrokenPipeError, ConnectionResetError, TimeoutError, asyncio.CancelledError, OSError):
             pass
         finally:
+            if get_task is not None and not get_task.done():
+                get_task.cancel()
+                try:
+                    await get_task
+                except asyncio.CancelledError:
+                    pass
             if not eof_task.done():
                 eof_task.cancel()
                 try:
@@ -835,10 +863,9 @@ class CompanionServer:
         headers: dict[str, str],
     ) -> None:
         rel = "index.html" if req_path in ("", "/") else req_path.lstrip("/")
-        web_root = self.cfg.web_dir.resolve()
-        candidate = (web_root / rel).resolve()
+        candidate = (self._web_root / rel).resolve()
 
-        if not candidate.is_relative_to(web_root):
+        if not candidate.is_relative_to(self._web_root):
             await self._send_json(writer, 403, {"error": "forbidden"})
             return
         if not candidate.is_file():
@@ -859,11 +886,12 @@ class CompanionServer:
             return
 
         content = b"" if method == "HEAD" else candidate.read_bytes()
+        content_len = st.st_size if method == "HEAD" else len(content)
         ctype = _guess_content_type(candidate)
         resp_headers = (
             f"HTTP/1.1 200 OK\r\n"
             f"Content-Type: {ctype}\r\n"
-            f"Content-Length: {st.st_size}\r\n"
+            f"Content-Length: {content_len}\r\n"
             f"ETag: {etag}\r\n"
             f"Cache-Control: {cache_ctrl}\r\n"
             f"Connection: close\r\n\r\n"

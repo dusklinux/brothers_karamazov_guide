@@ -74,6 +74,8 @@ class MpvController:
         self._supervisor_task: asyncio.Task[None] | None = None
         self._stderr_task: asyncio.Task[None] | None = None
         self._seek_ignore_until: float = 0.0
+        self._seek_seq: int = 0
+        self._in_flight_seeks: int = 0
         self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
         self._next_req_id: int = 1
         self._write_lock = asyncio.Lock()
@@ -154,40 +156,39 @@ class MpvController:
             stderr=asyncio.subprocess.PIPE,
         )
 
-        # Wait for mpv to create the Unix IPC socket (max 5s).
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + 5.0
-        while loop.time() < deadline:
-            if self._proc.returncode is not None:
-                err = ""
-                if self._proc.stderr is not None:
-                    raw = await self._proc.stderr.read()
-                    err = raw.decode("utf-8", errors="replace").strip()
-                raise RuntimeError(f"mpv exited early (code {self._proc.returncode}): {err}")
-            if self._socket_path.exists():
-                try:
-                    self._reader, self._writer = await asyncio.open_unix_connection(
-                        str(self._socket_path)
-                    )
-                    break
-                except OSError:
-                    pass
-            await asyncio.sleep(0.025)
-        else:
-            if self._proc.returncode is None:
-                self._proc.terminate()
-                try:
-                    await asyncio.wait_for(self._proc.wait(), timeout=1.5)
-                except TimeoutError:
-                    self._proc.kill()
-                    await self._proc.wait()
-            raise TimeoutError(f"Timed out waiting for mpv IPC socket at {self._socket_path}")
+        try:
+            # Wait for mpv to create the Unix IPC socket (max 5s).
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + 5.0
+            while loop.time() < deadline:
+                if self._proc.returncode is not None:
+                    err = ""
+                    if self._proc.stderr is not None:
+                        raw = await self._proc.stderr.read()
+                        err = raw.decode("utf-8", errors="replace").strip()
+                    raise RuntimeError(f"mpv exited early (code {self._proc.returncode}): {err}")
+                if self._socket_path.exists():
+                    try:
+                        self._reader, self._writer = await asyncio.open_unix_connection(
+                            str(self._socket_path)
+                        )
+                        break
+                    except OSError:
+                        pass
+                await asyncio.sleep(0.025)
+            else:
+                raise TimeoutError(f"Timed out waiting for mpv IPC socket at {self._socket_path}")
 
-        if self._proc.stderr is not None:
-            self._stderr_task = asyncio.create_task(
-                self._drain_stderr(self._proc.stderr), name="mpv-stderr"
-            )
-        await self._subscribe_properties()
+            if self._proc.stderr is not None:
+                self._stderr_task = asyncio.create_task(
+                    self._drain_stderr(self._proc.stderr), name="mpv-stderr"
+                )
+            await self._subscribe_properties()
+        except Exception:
+            await self._close_stream()
+            await self._reap_proc()
+            self._cleanup_socket_file()
+            raise
 
     async def _drain_stderr(self, stream: asyncio.StreamReader) -> None:
         try:
@@ -202,16 +203,33 @@ class MpvController:
         for prop_id, prop_name in _OBSERVED_PROPS:
             await self._send_raw({"command": ["observe_property", prop_id, prop_name]})
 
+    async def _reap_proc(self, *, wait_first: float = 0.0) -> None:
+        if self._proc is None:
+            return
+        if self._proc.returncode is None and wait_first > 0.0:
+            try:
+                await asyncio.wait_for(self._proc.wait(), timeout=wait_first)
+            except TimeoutError:
+                pass
+        if self._proc.returncode is None:
+            self._proc.terminate()
+            try:
+                await asyncio.wait_for(self._proc.wait(), timeout=1.5)
+            except TimeoutError:
+                self._proc.kill()
+                await self._proc.wait()
+
     async def _supervisor_loop(self) -> None:
         attempt = 0
         while not self._shutting_down:
-            try:
-                await self._read_ipc_loop()
-            except asyncio.CancelledError:
-                return
-            except Exception as exc:
-                if not self._shutting_down:
-                    log.warning("mpv IPC reader stopped: %s", exc)
+            if self._reader is not None:
+                try:
+                    await self._read_ipc_loop()
+                except asyncio.CancelledError:
+                    return
+                except Exception as exc:
+                    if not self._shutting_down:
+                        log.warning("mpv IPC reader stopped: %s", exc)
 
             self._fail_pending("mpv disconnected")
             await self._close_stream()
@@ -219,16 +237,7 @@ class MpvController:
             if self._shutting_down:
                 return
 
-            if self._proc is not None and self._proc.returncode is None:
-                try:
-                    await asyncio.wait_for(self._proc.wait(), timeout=1.5)
-                except TimeoutError:
-                    self._proc.terminate()
-                    try:
-                        await asyncio.wait_for(self._proc.wait(), timeout=1.5)
-                    except TimeoutError:
-                        self._proc.kill()
-                        await self._proc.wait()
+            await self._reap_proc(wait_first=1.5)
 
             delay = _BACKOFF_STEPS[min(attempt, len(_BACKOFF_STEPS) - 1)]
             attempt += 1
@@ -237,7 +246,6 @@ class MpvController:
                 self.position,
                 delay,
             )
-            await self._emit("status", {"level": "warn", "message": "mpv restarted; playback paused."})
             await asyncio.sleep(delay)
 
             if self._shutting_down:
@@ -245,6 +253,7 @@ class MpvController:
             try:
                 await self._launch_and_connect(start_pos=self.position)
                 attempt = 0
+                await self._emit("status", {"level": "warn", "message": "mpv restarted; playback paused."})
                 await self._emit("discrete", self.snapshot())
             except Exception as exc:
                 log.error("mpv restart failed: %s", exc)
@@ -278,7 +287,8 @@ class MpvController:
                 await self._emit("discrete", self.snapshot())
             elif event in ("seek", "playback-restart"):
                 if event == "playback-restart":
-                    self._seek_ignore_until = 0.0
+                    if self._in_flight_seeks == 0:
+                        self._seek_ignore_until = 0.0
                     self.file_loaded = True
                 await self._emit("discrete", self.snapshot())
             elif event == "end-file":
@@ -428,16 +438,22 @@ class MpvController:
 
     async def seek_abs(self, target_sec: float) -> dict[str, Any]:
         clamped = self.clamp_position(target_sec)
+        self._seek_seq += 1
+        seq = self._seek_seq
         prev_pos = self.position
         prev_ignore = self._seek_ignore_until
         self.position = clamped
         self._seek_ignore_until = asyncio.get_running_loop().time() + 0.35
+        self._in_flight_seeks += 1
         try:
             await self.command("seek", clamped, "absolute", "exact")
         except Exception:
-            self.position = prev_pos
-            self._seek_ignore_until = prev_ignore
+            if self._seek_seq == seq:
+                self.position = prev_pos
+                self._seek_ignore_until = prev_ignore
             raise
+        finally:
+            self._in_flight_seeks = max(0, self._in_flight_seeks - 1)
         return self.snapshot()
 
     async def seek_rel(self, delta_sec: float) -> dict[str, Any]:
@@ -499,6 +515,14 @@ class MpvController:
         self._pending.clear()
 
     async def _close_stream(self) -> None:
+        if self._trailing_tick_task is not None:
+            if not self._trailing_tick_task.done():
+                self._trailing_tick_task.cancel()
+            try:
+                await self._trailing_tick_task
+            except asyncio.CancelledError:
+                pass
+            self._trailing_tick_task = None
         if self._stderr_task is not None and not self._stderr_task.done():
             self._stderr_task.cancel()
             try:
@@ -553,15 +577,6 @@ class MpvController:
         self._fail_pending("shutdown")
         await self._close_stream()
 
-        if self._proc is not None and self._proc.returncode is None:
-            try:
-                await asyncio.wait_for(self._proc.wait(), timeout=2.0)
-            except TimeoutError:
-                self._proc.terminate()
-                try:
-                    await asyncio.wait_for(self._proc.wait(), timeout=1.5)
-                except TimeoutError:
-                    self._proc.kill()
-                    await self._proc.wait()
+        await self._reap_proc(wait_first=2.0)
 
         self._cleanup_socket_file()
