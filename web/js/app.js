@@ -47,6 +47,7 @@ let atlasTab = "all";
 let atlasSelectedIdx = 0;
 let atlasVisibleIds = [];
 let mapFocusId = "alexei";
+let mapLocked = false;
 let mapHoverId = null;
 let mapKindFilter = "all";
 let mapScopeScene = false;
@@ -560,13 +561,15 @@ function renderAtlasPreview(charId, { isHover = false } = {}) {
   const rels = (state.charRels.get(char.id) || []).slice(0, 8);
   const nicks = (char.nicknames || []).slice(0, 6);
   const variants = (char.variants || []).join(" · ");
+  const isLockedChar = mapLocked && char.id === mapFocusId;
+  const pillText = isLockedChar ? "Locked" : (isHover ? (mapLocked ? "Preview · Click to switch" : "Explore · Click to lock") : "Selected");
 
   el.classList.remove("hidden");
   el.style.setProperty("--circle-color", circle.color);
   el.innerHTML = `
     <div class="preview-portrait">
       ${createAvatarMarkup(char, "card")}
-      <span class="preview-mode-pill">${isHover ? "Preview" : "Selected"}</span>
+      <span class="preview-mode-pill${isLockedChar ? " is-locked" : ""}">${pillText}</span>
     </div>
     <div class="preview-body">
       <div class="card-badges">
@@ -600,34 +603,40 @@ function renderAtlasPreview(charId, { isHover = false } = {}) {
   `;
 }
 
-function applyMapHighlight(activeId) {
+function applyMapHighlight(hoverId) {
   const svg = $("atlas-body").querySelector(".rel-map-svg");
   if (!svg) return;
-  const target = activeId || mapFocusId;
+  // When locked, branches NEVER change on hover — only show a gentle peek ring on the hovered dot.
+  const branchTarget = mapLocked ? mapFocusId : (hoverId || mapFocusId);
+  const peekHover = mapLocked && hoverId && hoverId !== mapFocusId ? hoverId : null;
   const neighbors = new Set();
   svg.querySelectorAll(".map-edge").forEach((edge) => {
     const a = edge.dataset.edgeA;
     const b = edge.dataset.edgeB;
-    const isHit = target && (a === target || b === target);
+    const isHit = branchTarget && (a === branchTarget || b === branchTarget);
     if (isHit) {
       neighbors.add(a);
       neighbors.add(b);
     }
     edge.classList.toggle("is-active", Boolean(isHit));
-    edge.classList.toggle("is-dim", Boolean(target && !isHit));
+    edge.classList.toggle("is-dim", Boolean(branchTarget && !isHit));
   });
   const totalNodes = svg.querySelectorAll(".map-node").length;
   svg.querySelectorAll(".map-node").forEach((node) => {
     const id = node.dataset.mapNode;
-    const isFocus = id === target;
+    const isFocus = id === branchTarget;
+    const isLockedNode = mapLocked && id === mapFocusId;
+    const isPeek = id === peekHover;
     const isNbr = neighbors.has(id);
     const isStage = node.dataset.onStage === "1";
     node.classList.toggle("is-focus", isFocus);
+    node.classList.toggle("is-locked", isLockedNode);
+    node.classList.toggle("is-peek-hover", isPeek);
     node.classList.toggle("is-nbr", isNbr && !isFocus);
-    node.classList.toggle("is-dim", Boolean(target && !isFocus && !isNbr && !isStage));
+    node.classList.toggle("is-dim", Boolean(branchTarget && !isFocus && !isNbr && !isStage && !isPeek));
     const txt = node.querySelector("text");
     if (txt) {
-      txt.style.opacity = isFocus || isNbr || isStage || totalNodes <= 10 ? "1" : "0";
+      txt.style.opacity = isFocus || isNbr || isStage || isPeek || totalNodes <= 10 ? "1" : "0";
     }
   });
 }
@@ -741,9 +750,10 @@ function renderRelationshipMap(body, countEl) {
             <span class="mention-avatar" style="--circle-color:${(state.circleMap.get(focusChar.circle) || {}).color || "#b09662"}">${createAvatarMarkup(focusChar, "mini")}</span>
             <span>
               <strong>${escapeHtml(focusChar.display_name)}</strong>
-              <small>${focusRels.length} active connection${focusRels.length === 1 ? "" : "s"} · hover any dot to preview, click to pin</small>
+              <small>${focusRels.length} active connection${focusRels.length === 1 ? "" : "s"} · ${mapLocked ? "locked — click dot again to unlock" : "click any dot to lock its branches"}</small>
             </span>
           </button>
+          ${mapLocked ? `<button type="button" class="map-unlock-btn" data-map-unlock="1" title="Release lock so hovering explores freely">Unlock</button>` : ""}
         </div>
         <div class="map-conn-list">
           ${focusRels.length
@@ -791,12 +801,15 @@ function renderRelationshipMap(body, countEl) {
     ${detailHtml}
   `;
 
-  applyMapHighlight(mapHoverId || mapFocusId);
+  applyMapHighlight(mapHoverId);
   renderAtlasPreview(mapHoverId || mapFocusId, { isHover: Boolean(mapHoverId && mapHoverId !== mapFocusId) });
 }
 
 function openAtlasMap(focusId) {
-  if (focusId && state.charMap.has(focusId)) mapFocusId = focusId;
+  if (focusId && state.charMap.has(focusId)) {
+    mapFocusId = focusId;
+    mapLocked = true;
+  }
   atlasTab = "map";
   mapScopeScene = false;
   openAtlas(false);
@@ -1423,22 +1436,29 @@ function bindUI() {
     if (atlasTab !== "map") return;
     const node = ev.target.closest("[data-map-node]");
     const nextId = node ? node.dataset.mapNode : null;
-    if (nextId && nextId !== mapHoverId) {
-      mapHoverId = nextId;
-      applyMapHighlight(mapHoverId);
-      renderAtlasPreview(mapHoverId, { isHover: mapHoverId !== mapFocusId });
-    }
+    if (nextId === mapHoverId) return;
+    mapHoverId = nextId;
+    applyMapHighlight(mapHoverId);
+    renderAtlasPreview(mapHoverId || mapFocusId, {
+      isHover: Boolean(mapHoverId && (mapHoverId !== mapFocusId || !mapLocked)),
+    });
   });
   $("atlas-body").addEventListener("pointerleave", () => {
     if (atlasTab !== "map" || !mapHoverId) return;
     mapHoverId = null;
-    applyMapHighlight(mapFocusId);
+    applyMapHighlight(null);
     renderAtlasPreview(mapFocusId, { isHover: false });
   });
   $("atlas-preview").addEventListener("click", (ev) => {
     const pf = ev.target.closest("[data-preview-focus]");
     if (pf) {
-      mapFocusId = pf.dataset.previewFocus;
+      const targetId = pf.dataset.previewFocus;
+      if (mapLocked && targetId === mapFocusId) {
+        mapLocked = false;
+      } else {
+        mapFocusId = targetId;
+        mapLocked = true;
+      }
       mapHoverId = null;
       if (atlasTab === "map") renderAtlasBody();
       else renderAtlasPreview(mapFocusId, { isHover: false });
@@ -1450,9 +1470,22 @@ function bindUI() {
     }
   });
   $("atlas-body").addEventListener("click", (ev) => {
+    if (ev.target.closest("[data-map-unlock]")) {
+      mapLocked = false;
+      mapHoverId = null;
+      renderAtlasBody();
+      return;
+    }
     const mapNode = ev.target.closest("[data-map-node]");
     if (mapNode) {
-      mapFocusId = mapNode.dataset.mapNode;
+      const clickedId = mapNode.dataset.mapNode;
+      if (mapLocked && clickedId === mapFocusId) {
+        // Clicking the locked character again releases the lock back to free explore mode.
+        mapLocked = false;
+      } else {
+        mapFocusId = clickedId;
+        mapLocked = true;
+      }
       mapHoverId = null;
       renderAtlasBody();
       return;
