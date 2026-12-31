@@ -23,11 +23,17 @@
       </div>
 
       <div class="topbar-actions">
-        <select id="palette-select" class="palette-select" aria-label="Dark color palette" title="Switch dark color palette">
-          <option value="ember">Ember</option>
-          <option value="woodland">Woodland</option>
-          <option value="ocean">Ocean</option>
-        </select>
+        <div id="palette-dd" class="themed-dd" data-static-dd="palette">
+          <button id="palette-dd-btn" class="themed-dd-btn palette-dd-btn" type="button" aria-label="Dark color palette" title="Switch dark color palette (v)">
+            <span id="palette-dd-label" class="dd-btn-label">Ember</span>
+            <span class="dd-caret" aria-hidden="true">&#9662;</span>
+          </button>
+          <div id="palette-dd-menu" class="themed-dd-menu is-right hidden" role="listbox">
+            <button type="button" class="themed-dd-item" data-palette-pick="ember">Ember</button>
+            <button type="button" class="themed-dd-item" data-palette-pick="woodland">Woodland</button>
+            <button type="button" class="themed-dd-item" data-palette-pick="ocean">Ocean</button>
+          </div>
+        </div>
         <button id="btn-zen" class="tool-btn icon-only" type="button" title="Hide top bar &amp; hints (f)" aria-label="Toggle Zen focus mode">
           <span class="btn-label">Zen</span>
           <kbd>f</kbd>
@@ -152,6 +158,9 @@
 
           <button id="btn-prev-ch" class="ctrl-btn" type="button" title="Previous chapter (J / PageDown)" aria-label="Previous chapter">&#9198;</button>
           <button id="btn-next-ch" class="ctrl-btn" type="button" title="Next chapter (K / PageUp)" aria-label="Next chapter">&#9197;</button>
+          <button id="btn-silence" class="ctrl-btn small-toggle" type="button" title="Toggle silence trimming (s) — off keeps original pauses">Trim</button>
+          <button id="btn-loop" class="ctrl-btn small-toggle" type="button" title="Toggle file loop (r)">Loop</button>
+          <button id="btn-ab-loop" class="ctrl-btn small-toggle" type="button" title="Set or clear A-B loop (b)">A-B</button>
         </div>
 
         <div class="controls-center">
@@ -165,25 +174,25 @@
         </div>
 
         <div class="controls-right">
-          <button id="btn-silence" class="ctrl-btn small-toggle" type="button" title="Toggle silence trimming (s) — off keeps original pauses">Trim</button>
-          <button id="btn-loop" class="ctrl-btn small-toggle" type="button" title="Toggle file loop (r)">Loop</button>
-          <button id="btn-ab-loop" class="ctrl-btn small-toggle" type="button" title="Set or clear A-B loop (b)">A-B</button>
-
-          <label class="speed-wrap" title="Playback speed ([ / ] / =)">
-            <select id="speed-select" class="speed-select" aria-label="Playback speed">
-              <option value="0.75">0.75×</option>
-              <option value="0.85">0.85×</option>
-              <option value="0.9">0.9×</option>
-              <option value="1">1.0×</option>
-              <option value="1.1">1.1×</option>
-              <option value="1.2">1.2×</option>
-              <option value="1.25">1.25×</option>
-              <option value="1.35">1.35×</option>
-              <option value="1.5">1.5×</option>
-              <option value="1.75">1.75×</option>
-              <option value="2">2.0×</option>
-            </select>
-          </label>
+          <div id="speed-dd" class="themed-dd" data-static-dd="speed" title="Playback speed ([ / ] / =)">
+            <button id="speed-dd-btn" class="themed-dd-btn speed-dd-btn tabular" type="button" aria-label="Playback speed">
+              <span id="speed-dd-label" class="dd-btn-label">1.0×</span>
+              <span class="dd-caret" aria-hidden="true">&#9662;</span>
+            </button>
+            <div id="speed-dd-menu" class="themed-dd-menu is-up is-right hidden" role="listbox">
+              <button type="button" class="themed-dd-item tabular" data-speed-pick="0.75">0.75×</button>
+              <button type="button" class="themed-dd-item tabular" data-speed-pick="0.85">0.85×</button>
+              <button type="button" class="themed-dd-item tabular" data-speed-pick="0.9">0.9×</button>
+              <button type="button" class="themed-dd-item tabular" data-speed-pick="1">1.0×</button>
+              <button type="button" class="themed-dd-item tabular" data-speed-pick="1.1">1.1×</button>
+              <button type="button" class="themed-dd-item tabular" data-speed-pick="1.2">1.2×</button>
+              <button type="button" class="themed-dd-item tabular" data-speed-pick="1.25">1.25×</button>
+              <button type="button" class="themed-dd-item tabular" data-speed-pick="1.35">1.35×</button>
+              <button type="button" class="themed-dd-item tabular" data-speed-pick="1.5">1.5×</button>
+              <button type="button" class="themed-dd-item tabular" data-speed-pick="1.75">1.75×</button>
+              <button type="button" class="themed-dd-item tabular" data-speed-pick="2">2.0×</button>
+            </div>
+          </div>
 
           <div class="volume-wrap">
             <button id="btn-mute" class="ctrl-btn mute-btn" type="button" title="Mute / Unmute (m)" aria-label="Toggle mute">Vol</button>

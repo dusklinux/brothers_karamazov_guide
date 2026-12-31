@@ -1412,9 +1412,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 }
 
 .controls-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
   gap: clamp(8px, 1.2vw, 16px);
 }
 
@@ -1425,17 +1425,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 }
 
 .controls-left {
-  flex: 1 1 auto;
   min-width: 0;
+  justify-content: flex-start;
 }
 
 .controls-center {
-  flex: 0 0 auto;
   justify-content: center;
 }
 
 .controls-right {
-  flex: 1 0 auto;
+  min-width: 0;
   justify-content: flex-end;
 }
 
@@ -1539,7 +1538,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 }
 
 .volume-slider {
-  width: 82px;
+  width: clamp(92px, 8.5vw, 136px);
   accent-color: var(--accent-amber);
   cursor: pointer;
 }
@@ -3096,6 +3095,30 @@ select option:focus {
   margin-right: 0;
 }
 
+.themed-dd-menu.is-up {
+  top: auto;
+  bottom: calc(100% + 6px);
+  min-width: 92px;
+}
+
+.themed-dd-menu.is-right {
+  left: auto;
+  right: 0;
+  min-width: 108px;
+}
+
+.palette-dd-btn {
+  height: 30px;
+  font-size: 12px;
+}
+
+.speed-dd-btn {
+  height: 30px;
+  min-width: 62px;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
 /* ==========================================================================
    720p & Compact Laptop Responsiveness (1280x720 floor, zero button overlap)
    ========================================================================== */
@@ -3107,14 +3130,6 @@ select option:focus {
 
   .controls-row {
     gap: 8px;
-  }
-
-  .controls-left {
-    flex: 0 1 auto;
-  }
-
-  .controls-right {
-    flex: 0 0 auto;
   }
 
   .ctrl-btn {
@@ -3130,11 +3145,11 @@ select option:focus {
   }
 
   .chapter-btn-text {
-    max-width: 120px;
+    max-width: 108px;
   }
 
   .volume-slider {
-    width: clamp(54px, 5.2vw, 76px);
+    width: clamp(82px, 7.8vw, 118px);
   }
 
   .volume-val {
@@ -3143,8 +3158,13 @@ select option:focus {
 }
 
 @media (max-width: 1100px) {
+  .controls-row {
+    display: flex;
+    justify-content: space-between;
+  }
+
   .chapter-btn-text {
-    max-width: 82px;
+    max-width: 78px;
   }
 
   .controls-left kbd {
@@ -3152,7 +3172,7 @@ select option:focus {
   }
 
   .volume-slider {
-    width: 52px;
+    width: 72px;
   }
 }
 

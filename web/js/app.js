@@ -187,17 +187,16 @@ function updateTransport(p = state.player) {
 
   const spdNum = Number(Number(p.speed || 1).toFixed(2));
   const spdStr = String(spdNum);
-  const sel = $("speed-select");
-  if (![...sel.options].some((o) => o.value === spdStr)) {
-    for (const old of sel.querySelectorAll('option[data-custom="1"]')) old.remove();
-    const opt = document.createElement("option");
-    opt.value = spdStr;
-    opt.textContent = `${spdStr}×`;
-    opt.dataset.custom = "1";
-    const before = [...sel.options].find((o) => Number(o.value) > spdNum);
-    sel.insertBefore(opt, before || null);
+  const spdLabel = $("speed-dd-label");
+  if (spdLabel) {
+    spdLabel.textContent = Number.isInteger(spdNum) ? `${spdNum}.0×` : `${spdStr}×`;
   }
-  sel.value = spdStr;
+  const spdMenu = $("speed-dd-menu");
+  if (spdMenu) {
+    spdMenu.querySelectorAll("[data-speed-pick]").forEach((btn) => {
+      btn.classList.toggle("is-selected", Number(btn.dataset.speedPick) === spdNum);
+    });
+  }
 }
 
 /* --------------------------------------------------------------------------
@@ -1111,9 +1110,24 @@ function moveAtlasSelection(delta) {
 function applyPalette(name) {
   const p = VALID_PALETTES.has(name) ? name : "ember";
   document.documentElement.dataset.palette = p;
-  const sel = $("palette-select");
-  if (sel) sel.value = p;
+  const lbl = $("palette-dd-label");
+  if (lbl) lbl.textContent = p[0].toUpperCase() + p.slice(1);
+  const menu = $("palette-dd-menu");
+  if (menu) {
+    menu.querySelectorAll("[data-palette-pick]").forEach((btn) => {
+      btn.classList.toggle("is-selected", btn.dataset.palettePick === p);
+    });
+  }
   try { localStorage.setItem("bk_palette", p); } catch { /* ignore */ }
+}
+
+function closeStaticDropdowns() {
+  for (const id of ["speed-dd", "palette-dd"]) {
+    const wrap = $(id);
+    const menu = $(`${id}-menu`);
+    if (wrap) wrap.classList.remove("is-open");
+    if (menu) menu.classList.add("hidden");
+  }
 }
 
 function toggleZenMode(force = null) {
@@ -1541,15 +1555,42 @@ function bindUI() {
       }, 60);
     }
   });
-  $("speed-select").addEventListener("change", (ev) => {
-    adjustSpeed(0, Number(ev.target.value));
-    ev.target.blur();
+  const toggleStaticDd = (id) => {
+    const wrap = $(id);
+    const menu = $(`${id}-menu`);
+    if (!wrap || !menu) return;
+    const willOpen = menu.classList.contains("hidden");
+    closeStaticDropdowns();
+    if (willOpen) {
+      wrap.classList.add("is-open");
+      menu.classList.remove("hidden");
+    }
+  };
+  $("speed-dd-btn").addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    toggleStaticDd("speed-dd");
   });
-
-  $("palette-select").addEventListener("change", (ev) => {
-    applyPalette(ev.target.value);
-    ev.target.blur();
-    showToast(`Palette: ${ev.target.options[ev.target.selectedIndex].text}`);
+  $("speed-dd-menu").addEventListener("click", (ev) => {
+    const pick = ev.target.closest("[data-speed-pick]");
+    if (!pick) return;
+    ev.stopPropagation();
+    adjustSpeed(0, Number(pick.dataset.speedPick));
+    closeStaticDropdowns();
+  });
+  $("palette-dd-btn").addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    toggleStaticDd("palette-dd");
+  });
+  $("palette-dd-menu").addEventListener("click", (ev) => {
+    const pick = ev.target.closest("[data-palette-pick]");
+    if (!pick) return;
+    ev.stopPropagation();
+    applyPalette(pick.dataset.palettePick);
+    closeStaticDropdowns();
+    showToast(`Palette: ${pick.textContent.trim()}`);
+  });
+  document.addEventListener("click", (ev) => {
+    if (!ev.target.closest("[data-static-dd]")) closeStaticDropdowns();
   });
   $("btn-zen").addEventListener("click", () => toggleZenMode());
   $("btn-zen-exit").addEventListener("click", () => toggleZenMode(false));
