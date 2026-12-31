@@ -34,11 +34,14 @@ export const state = {
   chapters: [],
   coverage: {},
   prefs: { peek_enabled: false, peek_paragraph_mode: false },
-  charactersData: { meta: {}, circles: [], lookalikes: [], naming_rules: [], characters: [] },
+  charactersData: { meta: {}, circles: [], lookalikes: [], naming_rules: [], characters: [], relationships: [] },
   locations: {},
   charMap: new Map(),
   circleMap: new Map(),
   lookalikeMap: new Map(),
+  relationships: [],
+  relMap: new Map(),
+  charRels: new Map(),
   optimisticPos: null,
   seekLockUntil: 0,
 };
@@ -92,6 +95,42 @@ export function applyBootstrap(data) {
   state.lookalikeMap = new Map(
     (state.charactersData.lookalikes || []).map((g) => [g.id, g])
   );
+  setRelationships(state.charactersData.relationships || []);
+}
+
+export function setRelationships(list) {
+  const arr = Array.isArray(list) ? list : [];
+  state.relationships = arr;
+  const rmap = new Map();
+  const cmap = new Map();
+  for (const r of arr) {
+    if (!r || !r.a || !r.b) continue;
+    const key = r.a < r.b ? `${r.a}|${r.b}` : `${r.b}|${r.a}`;
+    rmap.set(key, r);
+    if (!cmap.has(r.a)) cmap.set(r.a, []);
+    if (!cmap.has(r.b)) cmap.set(r.b, []);
+    cmap.get(r.a).push(r);
+    cmap.get(r.b).push(r);
+  }
+  state.relMap = rmap;
+  state.charRels = cmap;
+}
+
+export function getRelationBetween(id1, id2) {
+  if (!id1 || !id2 || id1 === id2) return null;
+  const key = id1 < id2 ? `${id1}|${id2}` : `${id2}|${id1}`;
+  const r = state.relMap.get(key);
+  if (!r) return null;
+  const forward = r.a === id1;
+  return {
+    from: id1,
+    to: id2,
+    from_label: forward ? r.a_to_b : r.b_to_a,
+    to_label: forward ? r.b_to_a : r.a_to_b,
+    label: r.label,
+    kind: r.kind || "social",
+    context: r.context || "",
+  };
 }
 
 export function cancelPendingSeek() {
@@ -230,6 +269,16 @@ export function connectEvents(handlers) {
       const data = JSON.parse(ev.data);
       state.chapters = Array.isArray(data) ? data : data.chapters || state.chapters;
       handlers.onChapters?.(state.chapters);
+    } catch {
+      /* ignore */
+    }
+  });
+
+  es.addEventListener("relationships_updated", (ev) => {
+    try {
+      const data = JSON.parse(ev.data);
+      setRelationships(data.relationships || []);
+      handlers.onRelationships?.(state.relationships);
     } catch {
       /* ignore */
     }

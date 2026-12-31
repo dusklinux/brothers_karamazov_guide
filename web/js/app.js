@@ -19,6 +19,8 @@ import {
 } from "./api.js";
 import {
   renderStage,
+  renderStageRelations,
+  selectStageRelation,
   renderCharacterModal,
   renderLookalikeModal,
   renderLocationModal,
@@ -41,6 +43,9 @@ let lastGTap = 0;
 let atlasTab = "all";
 let atlasSelectedIdx = 0;
 let atlasVisibleIds = [];
+let mapFocusId = "alexei";
+let mapKindFilter = "all";
+let mapScopeScene = false;
 let isDraggingScrubber = false;
 let isDraggingVol = false;
 let volTimer = null;
@@ -524,6 +529,7 @@ function renderAtlasTabs() {
   const nav = $("atlas-tabs");
   const tabs = [
     { id: "all", label: "All (44)" },
+    { id: "map", label: "Map" },
     ...(state.charactersData.circles || []).map((c) => ({ id: `circle:${c.id}`, label: c.short })),
     { id: "lookalikes", label: "Look-Alikes" },
     { id: "rules", label: "Name Rules" },
@@ -534,10 +540,193 @@ function renderAtlasTabs() {
     .join("");
 }
 
+function renderRelationshipMap(body, countEl) {
+  const allChars = state.charactersData.characters || [];
+  const sceneSet = new Set((state.scene.in_scene || []).filter((id) => state.charMap.has(id)));
+  const rels = (state.relationships || []).filter((r) => {
+    if (mapKindFilter !== "all" && r.kind !== mapKindFilter) return false;
+    if (mapScopeScene && sceneSet.size > 0 && !(sceneSet.has(r.a) && sceneSet.has(r.b))) return false;
+    return true;
+  });
+
+  const nodes = mapScopeScene && sceneSet.size > 0
+    ? allChars.filter((c) => sceneSet.has(c.id))
+    : allChars;
+  const nodeIds = new Set(nodes.map((c) => c.id));
+  const visibleRels = rels.filter((r) => nodeIds.has(r.a) && nodeIds.has(r.b));
+  if (!nodeIds.has(mapFocusId)) {
+    mapFocusId = (nodes.find((c) => sceneSet.has(c.id)) || nodes[0] || {}).id || "";
+  }
+
+  countEl.textContent = `${visibleRels.length} links`;
+
+  // Deterministic radial layout grouped by circle (zero physics jitter, works for any audiobook!)
+  const W = 472;
+  const H = 410;
+  const CX = W / 2;
+  const CY = H / 2;
+  const R = mapScopeScene && nodes.length <= 4 ? 118 : 162;
+  const circles = state.charactersData.circles || [];
+  const ordered = [];
+  for (const cir of circles) {
+    for (const c of nodes) if (c.circle === cir.id) ordered.push(c);
+  }
+  for (const c of nodes) if (!ordered.includes(c)) ordered.push(c);
+
+  const degMap = new Map();
+  for (const r of visibleRels) {
+    degMap.set(r.a, (degMap.get(r.a) || 0) + 1);
+    degMap.set(r.b, (degMap.get(r.b) || 0) + 1);
+  }
+
+  const pos = new Map();
+  const n = Math.max(1, ordered.length);
+  ordered.forEach((c, idx) => {
+    const angle = (idx / n) * Math.PI * 2 - Math.PI / 2;
+    const isCore = idx < 4 && !mapScopeScene && n > 12;
+    const rr = isCore ? R * 0.42 : R;
+    const ang = isCore ? (idx / 4) * Math.PI * 2 - Math.PI / 4 : angle;
+    pos.set(c.id, {
+      x: CX + Math.cos(ang) * rr,
+      y: CY + Math.sin(ang) * rr,
+      ang,
+    });
+  });
+
+  const KIND_COLORS = {
+    family: "#d4a359",
+    romance: "#c97882",
+    rivalry: "#d66d50",
+    mentor: "#7ba39b",
+    friendship: "#889fc2",
+    service: "#a6977c",
+    social: "#8b8378",
+  };
+
+  const edgesSvg = visibleRels.map((r) => {
+    const pa = pos.get(r.a);
+    const pb = pos.get(r.b);
+    if (!pa || !pb) return "";
+    const active = r.a === mapFocusId || r.b === mapFocusId;
+    const mx = (pa.x + pb.x) / 2;
+    const my = (pa.y + pb.y) / 2;
+    const cx = mx + (CX - mx) * 0.24;
+    const cy = my + (CY - my) * 0.24;
+    const stroke = KIND_COLORS[r.kind] || "#8b8378";
+    return `<path d="M ${pa.x.toFixed(1)} ${pa.y.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${pb.x.toFixed(1)} ${pb.y.toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="${active ? 2.1 : 0.9}" stroke-opacity="${active ? 0.92 : 0.22}" />`;
+  }).join("");
+
+  const neighborIds = new Set();
+  for (const r of visibleRels) {
+    if (r.a === mapFocusId) neighborIds.add(r.b);
+    else if (r.b === mapFocusId) neighborIds.add(r.a);
+  }
+
+  const nodesSvg = ordered.map((c) => {
+    const p = pos.get(c.id);
+    const cir = state.circleMap.get(c.circle) || { color: "#b09662" };
+    const isFocus = c.id === mapFocusId;
+    const isNbr = neighborIds.has(c.id);
+    const isStage = sceneSet.has(c.id);
+    const deg = degMap.get(c.id) || 0;
+    const rad = isFocus ? 9 : Math.max(4.5, Math.min(8, 4 + deg * 0.35));
+    const opac = !mapFocusId || isFocus || isNbr || isStage ? 1 : 0.32;
+    const labelText = String(c.short_name || c.id).split(" (")[0].replace(/^(Capt\.|Lt\.-Col\.|Mme\.|Father|Elder|Dr\.)\s+/, "");
+    const showLabel = isFocus || isNbr || isStage || n <= 10;
+    const lx = p.x + Math.cos(p.ang) * (rad + 5);
+    const ly = p.y + Math.sin(p.ang) * (rad + 5) + 3;
+    const anchor = Math.cos(p.ang) >= 0.15 ? "start" : (Math.cos(p.ang) <= -0.15 ? "end" : "middle");
+    return `
+      <g class="map-node${isFocus ? " is-focus" : ""}" data-map-node="${escapeHtml(c.id)}" opacity="${opac}" style="cursor:pointer">
+        ${isStage ? `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${rad + 3.5}" fill="none" stroke="#f4d29b" stroke-width="1.3" stroke-dasharray="2 2"/>` : ""}
+        <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${rad}" fill="${cir.color}" stroke="${isFocus ? "#fff" : "#141210"}" stroke-width="${isFocus ? 2 : 1.1}"/>
+        ${showLabel ? `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" fill="${isFocus ? "#f5eee3" : "#cfc4b2"}" font-size="${isFocus ? 11 : 9.5}" font-weight="${isFocus ? 700 : 500}">${escapeHtml(labelText)}</text>` : ""}
+      </g>
+    `;
+  }).join("");
+
+  const focusChar = state.charMap.get(mapFocusId);
+  const focusRels = (state.charRels.get(mapFocusId) || []).filter((r) =>
+    mapKindFilter === "all" || r.kind === mapKindFilter
+  );
+  const kinds = ["all", "family", "romance", "rivalry", "mentor", "friendship", "service", "social"];
+
+  const detailHtml = focusChar
+    ? `
+      <div class="map-detail">
+        <div class="map-detail-head">
+          <button type="button" class="map-focus-title" data-open-char="${escapeHtml(focusChar.id)}">
+            <span class="mention-avatar" style="--circle-color:${(state.circleMap.get(focusChar.circle) || {}).color || "#b09662"}">${createAvatarMarkup(focusChar, "mini")}</span>
+            <span>
+              <strong>${escapeHtml(focusChar.display_name)}</strong>
+              <small>${focusRels.length} active connection${focusRels.length === 1 ? "" : "s"} · click for full card</small>
+            </span>
+          </button>
+        </div>
+        <div class="map-conn-list">
+          ${focusRels.length
+            ? focusRels.map((r) => {
+                const forward = r.a === focusChar.id;
+                const otherId = forward ? r.b : r.a;
+                const other = state.charMap.get(otherId);
+                if (!other) return "";
+                const myRole = forward ? r.a_to_b : r.b_to_a;
+                const theirRole = forward ? r.b_to_a : r.a_to_b;
+                return `
+                  <button type="button" class="map-conn-row kind-${escapeHtml(r.kind)}" data-map-node="${escapeHtml(otherId)}">
+                    <div class="map-conn-top">
+                      <strong>${escapeHtml(other.short_name)}</strong>
+                      <span class="rel-kind-badge kind-${escapeHtml(r.kind)}">${escapeHtml(r.kind)}</span>
+                    </div>
+                    <div class="map-conn-roles">${escapeHtml(myRole)} ⟷ ${escapeHtml(theirRole)}</div>
+                    ${r.context ? `<div class="map-conn-ctx">${escapeHtml(r.context)}</div>` : ""}
+                  </button>
+                `;
+              }).join("")
+            : `<p class="map-empty">No connections match the current filter.</p>`}
+        </div>
+      </div>
+    `
+    : `<p class="map-empty">Select a character node to inspect their connections.</p>`;
+
+  body.innerHTML = `
+    <div class="map-controls">
+      <div class="map-filter-row">
+        <button type="button" class="map-chip${!mapScopeScene ? " is-active" : ""}" data-map-scope="all">All Cast</button>
+        <button type="button" class="map-chip${mapScopeScene ? " is-active" : ""}" data-map-scope="scene"${sceneSet.size ? "" : " disabled"}>Current Scene (${sceneSet.size})</button>
+      </div>
+      <div class="map-filter-row">
+        ${kinds.map((k) => `<button type="button" class="map-chip kind-${k}${mapKindFilter === k ? " is-active" : ""}" data-map-kind="${k}">${k === "all" ? "All Types" : k[0].toUpperCase() + k.slice(1)}</button>`).join("")}
+      </div>
+    </div>
+    <div class="map-svg-wrap">
+      <svg viewBox="0 0 ${W} ${H}" class="rel-map-svg" role="img" aria-label="Character relationship map">
+        <circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 4"/>
+        ${edgesSvg}
+        ${nodesSvg}
+      </svg>
+    </div>
+    ${detailHtml}
+  `;
+}
+
+function openAtlasMap(focusId) {
+  if (focusId && state.charMap.has(focusId)) mapFocusId = focusId;
+  atlasTab = "map";
+  mapScopeScene = false;
+  openAtlas(false);
+}
+
 function renderAtlasBody() {
   const body = $("atlas-body");
   const countEl = $("atlas-match-count");
   const q = $("atlas-search").value.trim();
+
+  if (!q && atlasTab === "map") {
+    atlasVisibleIds = [];
+    renderRelationshipMap(body, countEl);
+    return;
+  }
 
   if (!q && atlasTab === "quiz") {
     atlasVisibleIds = [];
@@ -1144,6 +1333,24 @@ function bindUI() {
     renderAtlasBody();
   });
   $("atlas-body").addEventListener("click", (ev) => {
+    const mapNode = ev.target.closest("[data-map-node]");
+    if (mapNode) {
+      mapFocusId = mapNode.dataset.mapNode;
+      renderAtlasBody();
+      return;
+    }
+    const mapScope = ev.target.closest("[data-map-scope]");
+    if (mapScope) {
+      mapScopeScene = mapScope.dataset.mapScope === "scene";
+      renderAtlasBody();
+      return;
+    }
+    const mapKind = ev.target.closest("[data-map-kind]");
+    if (mapKind) {
+      mapKindFilter = mapKind.dataset.mapKind;
+      renderAtlasBody();
+      return;
+    }
     const qbtn = ev.target.closest("[data-quiz]");
     if (!qbtn) return;
     const act = qbtn.dataset.quiz;
@@ -1222,7 +1429,14 @@ function bindUI() {
     const trig = ev.target.closest("[data-trigger]");
     if (trig) {
       if (trig.dataset.trigger === "open-atlas") openAtlas(true);
+      else if (trig.dataset.trigger === "open-map") openAtlasMap(trig.dataset.mapFocus || "");
       else if (trig.dataset.trigger === "toggle-peek") togglePeek();
+      return;
+    }
+    const relPill = ev.target.closest("[data-rel-pair]");
+    if (relPill) {
+      selectStageRelation(relPill.dataset.relPair, state.scene.in_scene || []);
+      return;
     }
     // Dismiss popovers on outside click
     if (!ev.target.closest(".chapter-picker-wrap")) $("chapter-popover").classList.add("hidden");
@@ -1290,6 +1504,12 @@ async function init() {
       onChapters: () => {
         renderScrubberTicks();
         renderChapters();
+      },
+      onRelationships: () => {
+        renderStageRelations(state.scene.in_scene || [], true);
+        if (atlasTab === "map" && !$("atlas-drawer").classList.contains("hidden")) {
+          renderAtlasBody();
+        }
       },
       onTimeline: () => {
         updateHeader();

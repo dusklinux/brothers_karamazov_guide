@@ -3,12 +3,14 @@
  * character detail modal, look-alike comparison, and playhead-capped Line Peek.
  */
 
-import { state } from "./api.js";
+import { state, getRelationBetween } from "./api.js";
 
 const cardNodeCache = new Map();
 const mentionNodeCache = new Map();
 let currentStageKey = "";
 let currentMentionKey = "";
+let currentRelKey = "";
+let selectedRelPair = "";
 let lastPeekSig = "";
 let preloadedPortraits = false;
 
@@ -326,6 +328,8 @@ export function renderStage(scene) {
     }
   }
 
+  renderStageRelations(inSceneIds);
+
   // Tier 2: Mentioned Strip (reuse existing pills & gently fade in newcomers)
   if (mentionedIds.length === 0) {
     mentionedSection.classList.add("hidden");
@@ -386,6 +390,91 @@ export function renderStage(scene) {
   }
 
   return [...inSceneIds, ...mentionedIds];
+}
+
+const REL_KIND_LABELS = {
+  family: "Family",
+  romance: "Romance",
+  rivalry: "Rivalry",
+  mentor: "Mentor",
+  friendship: "Friendship",
+  service: "Service",
+  social: "Social",
+};
+
+function shortLabel(char) {
+  if (!char) return "";
+  return String(char.short_name || char.display_name || char.id).split(" (")[0];
+}
+
+export function renderStageRelations(inSceneIds, force = false) {
+  const el = document.getElementById("stage-relations");
+  if (!el) return;
+  const ids = Array.isArray(inSceneIds) ? inSceneIds : [];
+  if (ids.length < 2) {
+    el.classList.add("hidden");
+    currentRelKey = "";
+    selectedRelPair = "";
+    el.innerHTML = "";
+    return;
+  }
+
+  const pairs = [];
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i + 1; j < ids.length; j++) {
+      const rel = getRelationBetween(ids[i], ids[j]);
+      if (rel) pairs.push(rel);
+    }
+  }
+  if (!pairs.length) {
+    el.classList.add("hidden");
+    currentRelKey = "";
+    selectedRelPair = "";
+    el.innerHTML = "";
+    return;
+  }
+
+  const relKey = pairs.map((p) => `${p.from}|${p.to}|${p.label}|${p.from_label}`).join(";");
+  if (!force && relKey === currentRelKey) return;
+  currentRelKey = relKey;
+
+  const validKeys = pairs.map((p) => `${p.from}|${p.to}`);
+  if (!validKeys.includes(selectedRelPair)) selectedRelPair = validKeys[0];
+  const active = pairs.find((p) => `${p.from}|${p.to}` === selectedRelPair) || pairs[0];
+  const aChar = state.charMap.get(active.from);
+  const bChar = state.charMap.get(active.to);
+  const kindText = REL_KIND_LABELS[active.kind] || active.kind;
+
+  const pillsHtml = pairs.length > 1
+    ? `<div class="rel-pills">${pairs.map((p) => {
+        const pk = `${p.from}|${p.to}`;
+        const pa = shortLabel(state.charMap.get(p.from));
+        const pb = shortLabel(state.charMap.get(p.to));
+        return `<button type="button" class="rel-pill kind-${escapeHtml(p.kind)}${pk === selectedRelPair ? " is-active" : ""}" data-rel-pair="${escapeHtml(pk)}">${escapeHtml(pa)} ⟷ ${escapeHtml(pb)} · <span>${escapeHtml(p.label)}</span></button>`;
+      }).join("")}</div>`
+    : "";
+
+  el.classList.remove("hidden");
+  el.innerHTML = `
+    ${pillsHtml}
+    <div class="rel-bridge kind-${escapeHtml(active.kind)}">
+      <div class="rel-bridge-main">
+        <button type="button" class="rel-actor" data-open-char="${escapeHtml(active.from)}">${escapeHtml(shortLabel(aChar))}</button>
+        <span class="rel-role-tag">${escapeHtml(active.from_label)}</span>
+        <span class="rel-arrow" aria-hidden="true">⟷</span>
+        <span class="rel-role-tag">${escapeHtml(active.to_label)}</span>
+        <button type="button" class="rel-actor" data-open-char="${escapeHtml(active.to)}">${escapeHtml(shortLabel(bChar))}</button>
+        <span class="rel-kind-badge kind-${escapeHtml(active.kind)}">${escapeHtml(kindText)}</span>
+        <button type="button" class="rel-map-btn" data-trigger="open-map" data-map-focus="${escapeHtml(active.from)}" title="Open full interactive Character Relationship Map">Map</button>
+      </div>
+      ${active.context ? `<p class="rel-context">${escapeHtml(active.context)}</p>` : ""}
+    </div>
+  `;
+}
+
+export function selectStageRelation(pairKey, inSceneIds) {
+  selectedRelPair = pairKey;
+  renderStageRelations(inSceneIds, true);
 }
 
 export function renderCharacterModal(charId) {

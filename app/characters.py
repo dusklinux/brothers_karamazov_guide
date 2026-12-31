@@ -64,6 +64,7 @@ class CharacterRegistry:
         "by_id",
         "valid_ids",
         "all_aliases",
+        "_raw_relationships",
     )
 
     def __init__(self, characters_path: Path, portraits_dir: Path) -> None:
@@ -98,8 +99,90 @@ class CharacterRegistry:
         self.by_id: frozendict[str, frozendict[str, Any]] = frozendict()
         self.valid_ids: frozenset[str] = frozenset(ch["id"] for ch in self._raw_characters)
         self.all_aliases: frozendict[str, tuple[str, ...]] = self._build_alias_map()
+        self._raw_relationships: tuple[frozendict[str, Any], ...] = self._parse_relationships(
+            raw.get("relationships", ())
+        )
 
         self.refresh_portraits(force=True)
+
+    def _parse_relationships(self, raw_rels: Any) -> tuple[frozendict[str, Any], ...]:
+        """Parse optional time-gated relationship edges (sorted ascending by from_sec)."""
+        if not isinstance(raw_rels, list):
+            return ()
+        out: list[frozendict[str, Any]] = []
+        for item in raw_rels:
+            if not isinstance(item, dict):
+                continue
+            a = item.get("a")
+            b = item.get("b")
+            if a not in self.valid_ids or b not in self.valid_ids or a == b:
+                continue
+            kind = str(item.get("kind") or "social").strip().lower()
+            raw_stages = item.get("stages")
+            if not isinstance(raw_stages, list) or not raw_stages:
+                continue
+            stages = sorted(
+                (
+                    frozendict(
+                        {
+                            "from_sec": max(0.0, float(st.get("from_sec", 0.0))),
+                            "a_to_b": str(st.get("a_to_b") or ""),
+                            "b_to_a": str(st.get("b_to_a") or ""),
+                            "label": str(st.get("label") or ""),
+                            "context": str(st.get("context") or ""),
+                        }
+                    )
+                    for st in raw_stages
+                    if isinstance(st, dict)
+                ),
+                key=lambda s: s["from_sec"],
+            )
+            if stages:
+                out.append(frozendict({"a": a, "b": b, "kind": kind, "stages": tuple(stages)}))
+        return tuple(out)
+
+    def active_relationships(self, high_water_sec: float = 0.0) -> tuple[frozendict[str, Any], ...]:
+        """Return only the latest unlocked stage (from_sec <= high_water_sec) per edge — zero spoilers."""
+        hw = max(0.0, float(high_water_sec))
+        active: list[frozendict[str, Any]] = []
+        for edge in self._raw_relationships:
+            unlocked = None
+            for st in edge["stages"]:
+                if st["from_sec"] <= hw:
+                    unlocked = st
+                else:
+                    break
+            if unlocked is not None:
+                active.append(
+                    frozendict(
+                        {
+                            "a": edge["a"],
+                            "b": edge["b"],
+                            "kind": edge["kind"],
+                            "from_sec": unlocked["from_sec"],
+                            "a_to_b": unlocked["a_to_b"],
+                            "b_to_a": unlocked["b_to_a"],
+                            "label": unlocked["label"],
+                            "context": unlocked["context"],
+                        }
+                    )
+                )
+        return tuple(active)
+
+    def relationships_signature(self, high_water_sec: float = 0.0) -> tuple[tuple[str, str, float], ...]:
+        """Lightweight signature used to push SSE updates only when a relationship stage evolves."""
+        hw = max(0.0, float(high_water_sec))
+        sig: list[tuple[str, str, float]] = []
+        for edge in self._raw_relationships:
+            from_sec = -1.0
+            for st in edge["stages"]:
+                if st["from_sec"] <= hw:
+                    from_sec = st["from_sec"]
+                else:
+                    break
+            if from_sec >= 0.0:
+                sig.append((edge["a"], edge["b"], from_sec))
+        return tuple(sig)
 
     def _build_alias_map(self) -> frozendict[str, tuple[str, ...]]:
         """Collect deduplicated searchable aliases per character using Python 3.15 unpacking."""
@@ -155,7 +238,7 @@ class CharacterRegistry:
     def portrait_count(self) -> int:
         return sum(1 for ch in self.characters if ch.get("portrait_url"))
 
-    def to_bootstrap_payload(self) -> dict[str, Any]:
+    def to_bootstrap_payload(self, high_water_sec: float = 0.0) -> dict[str, Any]:
         """Serialize registry for /api/bootstrap (frozendict encodes natively in Python 3.15)."""
         return {
             "meta": self.meta,
@@ -163,6 +246,7 @@ class CharacterRegistry:
             "lookalikes": self.lookalikes,
             "naming_rules": self.naming_rules,
             "characters": self.characters,
+            "relationships": self.active_relationships(high_water_sec),
             "portrait_count": self.portrait_count(),
             "total_characters": len(self.characters),
         }

@@ -7,37 +7,81 @@
     "source": "Spoiler-Free Character Atlas (100% spoiler-free)"
   },
   "circles": [
-    { "id": "karamazov", "name": "Karamazov Core", "short": "Core", "color": "#c87a52" },
-    { "id": "household", "name": "Household & Kin", "short": "Household", "color": "#b09662" },
-    { "id": "society", "name": "Romance & Town Society", "short": "Society", "color": "#a85d68" },
-    { "id": "monastery", "name": "The Monastery Circle", "short": "Monastery", "color": "#6f8d88" },
-    { "id": "schoolboys", "name": "Snegiryovs & Schoolboys", "short": "Schoolboys", "color": "#7b8eb0" },
-    { "id": "townspeople", "name": "Townspeople", "short": "Town", "color": "#8b8378" }
+    {
+      "id": "karamazov",
+      "name": "Karamazov Core",
+      "short": "Core",
+      "color": "#c87a52"
+    },
+    {
+      "id": "household",
+      "name": "Household & Kin",
+      "short": "Household",
+      "color": "#b09662"
+    },
+    {
+      "id": "society",
+      "name": "Romance & Town Society",
+      "short": "Society",
+      "color": "#a85d68"
+    },
+    {
+      "id": "monastery",
+      "name": "The Monastery Circle",
+      "short": "Monastery",
+      "color": "#6f8d88"
+    },
+    {
+      "id": "schoolboys",
+      "name": "Snegiryovs & Schoolboys",
+      "short": "Schoolboys",
+      "color": "#7b8eb0"
+    },
+    {
+      "id": "townspeople",
+      "name": "Townspeople",
+      "short": "Town",
+      "color": "#8b8378"
+    }
   ],
   "lookalikes": [
     {
       "id": "katerinas",
       "title": "Two \"Katerinas\"",
       "note": "Check the middle name (patronymic): Ivanovna vs. Osipovna.",
-      "members": ["katerina", "khokhlakova"]
+      "members": [
+        "katerina",
+        "khokhlakova"
+      ]
     },
     {
       "id": "pyotrs",
       "title": "Three \"Pyotrs\" (Peters)",
       "note": "Three very different men share the first name Pyotr.",
-      "members": ["miusov", "kalganov", "perkhotin"]
+      "members": [
+        "miusov",
+        "kalganov",
+        "perkhotin"
+      ]
     },
     {
       "id": "nikolais",
       "title": "Two \"Nikolais\" (Nikolays)",
       "note": "The impoverished ex-captain vs. the 13-year-old boy (almost always called Kolya).",
-      "members": ["snegiryov", "kolya"]
+      "members": [
+        "snegiryov",
+        "kolya"
+      ]
     },
     {
       "id": "similar_a",
       "title": "Three Similar \"A\" Women",
       "note": "Agrafena (Grushenka), Agafya (Katya's older sister), and Arina (Captain Snegiryov's frail wife).",
-      "members": ["grushenka", "agafya", "arina"]
+      "members": [
+        "grushenka",
+        "agafya",
+        "arina"
+      ]
     }
   ],
   "naming_rules": [
@@ -70,19 +114,43 @@
       "short_name": "Fyodor Pavlovich",
       "patronymic": "Pavlovich",
       "age": "55",
-      "nicknames": ["Fyodor Pavlovich", "old Karamazov"],
-      "variants": ["Fyodor", "Feodor", "Fedor"],
+      "nicknames": [
+        "Fyodor Pavlovich",
+        "old Karamazov"
+      ],
+      "variants": [
+        "Fyodor",
+        "Feodor",
+        "Fedor"
+      ],
       "role": "Wealthy patriarch (55). Twice widowed; father of Dmitry, Ivan, and Aleksey (and widely rumored to be Smerdyakov's father). Locked in an inheritance and romantic feud with eldest son Dmitry over Grushenka.",
       "hook": "The Chaos Agent — shameless, greedy, theatrical buffoon who thrives on shocking polite company.",
-      "connections": ["Father of Dmitry, Ivan & Alyosha", "Rival of Dmitry for Grushenka", "Master of Grigory, Marfa & Smerdyakov"],
+      "connections": [
+        "Father of Dmitry, Ivan & Alyosha",
+        "Rival of Dmitry for Grushenka",
+        "Master of Grigory, Marfa & Smerdyakov"
+      ],
       "portrait": "portraits/fyodor.jpg",
       "initials": "FP",
       "priority": 100,
       "match": {
-        "strong": ["Fyodor Pavlovich", "Fyodor Karamazov", "old Karamazov"],
-        "first": ["Fyodor"],
-        "titles": ["the old buffoon", "old man Karamazov"],
-        "ambiguous": ["Karamazov", "father", "old man"]
+        "strong": [
+          "Fyodor Pavlovich",
+          "Fyodor Karamazov",
+          "old Karamazov"
+        ],
+        "first": [
+          "Fyodor"
+        ],
+        "titles": [
+          "the old buffoon",
+          "old man Karamazov"
+        ],
+        "ambiguous": [
+          "Karamazov",
+          "father",
+          "old man"
+        ]
       }
     },
     {
@@ -92,19 +160,53 @@
       "short_name": "Dmitry (Mitya)",
       "patronymic": "Fyodorovich",
       "age": "28",
-      "nicknames": ["Mitya", "Mitka", "Mitenka", "Mitri"],
-      "variants": ["Dmitri", "Dmitry", "Dimitri"],
+      "nicknames": [
+        "Mitya",
+        "Mitka",
+        "Mitenka",
+        "Mitri"
+      ],
+      "variants": [
+        "Dmitri",
+        "Dmitry",
+        "Dimitri"
+      ],
       "role": "Eldest son (28), from Fyodor's 1st marriage; half-brother to Ivan & Alyosha. Former army officer. Engaged to Katerina Ivanovna, yet madly infatuated with Grushenka; feuds with Fyodor over money.",
       "hook": "The Body (Heart on Fire) — passionate, impulsive, hot-tempered, yet torn by a fierce hunger for honor.",
-      "connections": ["Eldest son of Fyodor & Adelaida", "Fiancé of Katerina (Katya)", "Obsessed with Grushenka", "Half-brother of Ivan & Alyosha"],
+      "connections": [
+        "Eldest son of Fyodor & Adelaida",
+        "Fiancé of Katerina (Katya)",
+        "Obsessed with Grushenka",
+        "Half-brother of Ivan & Alyosha"
+      ],
       "portrait": "portraits/dmitry.jpg",
       "initials": "MK",
       "priority": 98,
       "match": {
-        "strong": ["Dmitry Fyodorovich", "Dmitri Fyodorovich", "Dmitry Karamazov", "Dmitry", "Dmitri", "Mitya", "Mitka", "Mitenka", "Mitri", "Mityenka", "Mityukha"],
-        "first": ["Mitya"],
-        "titles": ["the eldest son", "eldest brother"],
-        "ambiguous": ["Fyodorovich", "Karamazov"]
+        "strong": [
+          "Dmitry Fyodorovich",
+          "Dmitri Fyodorovich",
+          "Dmitry Karamazov",
+          "Dmitry",
+          "Dmitri",
+          "Mitya",
+          "Mitka",
+          "Mitenka",
+          "Mitri",
+          "Mityenka",
+          "Mityukha"
+        ],
+        "first": [
+          "Mitya"
+        ],
+        "titles": [
+          "the eldest son",
+          "eldest brother"
+        ],
+        "ambiguous": [
+          "Fyodorovich",
+          "Karamazov"
+        ]
       }
     },
     {
@@ -114,19 +216,46 @@
       "short_name": "Ivan (Vanya)",
       "patronymic": "Fyodorovich",
       "age": "24",
-      "nicknames": ["Vanya", "Vanka", "Vanechka"],
-      "variants": ["Ivan", "Vanyechka"],
+      "nicknames": [
+        "Vanya",
+        "Vanka",
+        "Vanechka"
+      ],
+      "variants": [
+        "Ivan",
+        "Vanyechka"
+      ],
       "role": "Middle son (24), from Fyodor's 2nd marriage; full brother of Alyosha. Brilliant university graduate and writer back from Moscow. Shares a deep, tense bond with Dmitry's fiancée, Katerina.",
       "hook": "The Mind (Brooding Skeptic) — acutely logical thinker haunted by human suffering and religious doubt.",
-      "connections": ["Middle son of Fyodor & Sofya", "Full brother of Alyosha", "Tense bond with Katerina (Katya)", "Watched intently by Smerdyakov"],
+      "connections": [
+        "Middle son of Fyodor & Sofya",
+        "Full brother of Alyosha",
+        "Tense bond with Katerina (Katya)",
+        "Watched intently by Smerdyakov"
+      ],
       "portrait": "portraits/ivan.jpg",
       "initials": "IK",
       "priority": 96,
       "match": {
-        "strong": ["Ivan Fyodorovich", "Ivan Karamazov", "Vanya", "Vanka", "Vanechka", "Vanyechka"],
-        "first": ["Ivan"],
-        "titles": ["the middle son", "brother Ivan"],
-        "ambiguous": ["Fyodorovich", "Karamazov"]
+        "strong": [
+          "Ivan Fyodorovich",
+          "Ivan Karamazov",
+          "Vanya",
+          "Vanka",
+          "Vanechka",
+          "Vanyechka"
+        ],
+        "first": [
+          "Ivan"
+        ],
+        "titles": [
+          "the middle son",
+          "brother Ivan"
+        ],
+        "ambiguous": [
+          "Fyodorovich",
+          "Karamazov"
+        ]
       }
     },
     {
@@ -136,19 +265,62 @@
       "short_name": "Alyosha (Aleksey)",
       "patronymic": "Fyodorovich",
       "age": "20",
-      "nicknames": ["Alyosha", "Lyosha", "Alyoshka", "Alyoshenka", "Alyoshechka", "Alekseychik", "Lyoshenka", "Lyoshechka"],
-      "variants": ["Alexei", "Aleksey", "Alexeichik", "Alexey"],
+      "nicknames": [
+        "Alyosha",
+        "Lyosha",
+        "Alyoshka",
+        "Alyoshenka",
+        "Alyoshechka",
+        "Alekseychik",
+        "Lyoshenka",
+        "Lyoshechka"
+      ],
+      "variants": [
+        "Alexei",
+        "Aleksey",
+        "Alexeichik",
+        "Alexey"
+      ],
       "role": "Youngest son (20); full brother of Ivan. Novice at the local monastery under Elder Zosima. Acts as trusted messenger and confidant across every circle—family, women, monks, and schoolboys.",
       "hook": "The Soul (The Listener) — warm, clear-eyed, disarmingly sincere; everyone opens their heart to him.",
-      "connections": ["Youngest son of Fyodor & Sofya", "Full brother of Ivan", "Novice under Elder Zosima", "Confidant to Lise, Katya, Grushenka, Ilyusha & Kolya"],
+      "connections": [
+        "Youngest son of Fyodor & Sofya",
+        "Full brother of Ivan",
+        "Novice under Elder Zosima",
+        "Confidant to Lise, Katya, Grushenka, Ilyusha & Kolya"
+      ],
       "portrait": "portraits/alexei.jpg",
       "initials": "AK",
       "priority": 95,
       "match": {
-        "strong": ["Aleksey Fyodorovich", "Alexei Fyodorovich", "Aleksey Karamazov", "Alyosha", "Alyoshka", "Alyoshenka", "Alyoshechka", "Alekseychik", "Alexeichik", "Lyosha", "Lyoshenka", "Lyoshechka", "Aleksey", "Alexei"],
-        "first": ["Alyosha", "Aleksey"],
-        "titles": ["the novice", "the third son"],
-        "ambiguous": ["Fyodorovich", "Karamazov"]
+        "strong": [
+          "Aleksey Fyodorovich",
+          "Alexei Fyodorovich",
+          "Aleksey Karamazov",
+          "Alyosha",
+          "Alyoshka",
+          "Alyoshenka",
+          "Alyoshechka",
+          "Alekseychik",
+          "Alexeichik",
+          "Lyosha",
+          "Lyoshenka",
+          "Lyoshechka",
+          "Aleksey",
+          "Alexei"
+        ],
+        "first": [
+          "Alyosha",
+          "Aleksey"
+        ],
+        "titles": [
+          "the novice",
+          "the third son"
+        ],
+        "ambiguous": [
+          "Fyodorovich",
+          "Karamazov"
+        ]
       }
     },
     {
@@ -158,19 +330,38 @@
       "short_name": "Adelaida Ivanovna",
       "patronymic": "Ivanovna",
       "age": "deceased",
-      "nicknames": ["Adelaida"],
-      "variants": ["Adelaide", "Miusov", "Miusova"],
+      "nicknames": [
+        "Adelaida"
+      ],
+      "variants": [
+        "Adelaide",
+        "Miusov",
+        "Miusova"
+      ],
       "role": "Fyodor's 1st wife (deceased); mother of Dmitry; cousin of Pyotr Miusov. Spirited wealthy noblewoman who eloped with Fyodor, later fled to St. Petersburg, and died there. Central to Dmitry's inheritance claim.",
       "hook": "Dmitry's Bold Mother — remember her maiden name Miusov(a); her cousin turns up early at the monastery.",
-      "connections": ["1st wife of Fyodor (deceased)", "Mother of Dmitry", "Cousin of Pyotr Miusov"],
+      "connections": [
+        "1st wife of Fyodor (deceased)",
+        "Mother of Dmitry",
+        "Cousin of Pyotr Miusov"
+      ],
       "portrait": "portraits/adelaida.jpg",
       "initials": "AM",
       "priority": 40,
       "match": {
-        "strong": ["Adelaida Ivanovna", "Adelaida Miusova", "Adelaida", "Adelaide"],
-        "first": ["Adelaida"],
+        "strong": [
+          "Adelaida Ivanovna",
+          "Adelaida Miusova",
+          "Adelaida",
+          "Adelaide"
+        ],
+        "first": [
+          "Adelaida"
+        ],
         "titles": [],
-        "ambiguous": ["Miusova"]
+        "ambiguous": [
+          "Miusova"
+        ]
       }
     },
     {
@@ -180,17 +371,35 @@
       "short_name": "Sofya Ivanovna",
       "patronymic": "Ivanovna",
       "age": "deceased",
-      "nicknames": ["Sofya"],
-      "variants": ["Sofia", "Sophia"],
+      "nicknames": [
+        "Sofya"
+      ],
+      "variants": [
+        "Sofia",
+        "Sophia"
+      ],
       "role": "Fyodor's 2nd wife (deceased); mother of Ivan and Alyosha. Meek, devout orphan mistreated during her marriage; died young, leaving her boys in Grigory's care before Polyonov became their guardian.",
       "hook": "The Gentle Mother — Alyosha's tender, deeply empathetic nature echoes childhood memories of her.",
-      "connections": ["2nd wife of Fyodor (deceased)", "Mother of Ivan & Alyosha", "Boys raised by Grigory & Polyonov"],
+      "connections": [
+        "2nd wife of Fyodor (deceased)",
+        "Mother of Ivan & Alyosha",
+        "Boys raised by Grigory & Polyonov"
+      ],
       "portrait": "portraits/sofya.jpg",
       "initials": "SI",
       "priority": 40,
       "match": {
-        "strong": ["Sofya Ivanovna", "Sofia Ivanovna", "Sophia Ivanovna", "Sofya", "Sofia", "Sophia"],
-        "first": ["Sofya"],
+        "strong": [
+          "Sofya Ivanovna",
+          "Sofia Ivanovna",
+          "Sophia Ivanovna",
+          "Sofya",
+          "Sofia",
+          "Sophia"
+        ],
+        "first": [
+          "Sofya"
+        ],
         "titles": [],
         "ambiguous": []
       }
@@ -202,17 +411,33 @@
       "short_name": "Grigory",
       "patronymic": "Vasilyevich",
       "age": "60s",
-      "nicknames": ["Grigory", "Grigory Vasilyevich"],
-      "variants": ["Kutuzov"],
+      "nicknames": [
+        "Grigory",
+        "Grigory Vasilyevich"
+      ],
+      "variants": [
+        "Kutuzov"
+      ],
       "role": "Fyodor's longtime manservant; married to Marfa Ignatyevna. Looked after the neglected Karamazov children in infancy and later fostered Smerdyakov from birth.",
       "hook": "The Stoic Old Servant — devout, stubborn, bluntly honest; the one person in the house who scolds Fyodor.",
-      "connections": ["Husband of Marfa Ignatyevna", "Servant to Fyodor Karamazov", "Fostered Smerdyakov from birth"],
+      "connections": [
+        "Husband of Marfa Ignatyevna",
+        "Servant to Fyodor Karamazov",
+        "Fostered Smerdyakov from birth"
+      ],
       "portrait": "portraits/grigory.jpg",
       "initials": "GK",
       "priority": 72,
       "match": {
-        "strong": ["Grigory Vasilyevich", "Grigory Kutuzov", "Kutuzov", "Grigory"],
-        "first": ["Grigory"],
+        "strong": [
+          "Grigory Vasilyevich",
+          "Grigory Kutuzov",
+          "Kutuzov",
+          "Grigory"
+        ],
+        "first": [
+          "Grigory"
+        ],
         "titles": [],
         "ambiguous": []
       }
@@ -224,17 +449,32 @@
       "short_name": "Marfa Ignatyevna",
       "patronymic": "Ignatyevna",
       "age": "50s",
-      "nicknames": ["Marfa", "Marfa Ignatyevna"],
-      "variants": ["Ignatyevna"],
+      "nicknames": [
+        "Marfa",
+        "Marfa Ignatyevna"
+      ],
+      "variants": [
+        "Ignatyevna"
+      ],
       "role": "Grigory's devoted wife and estate housekeeper. Helped raise Smerdyakov alongside Grigory after grieving the loss of her own infant child.",
       "hook": "Grigory's Loyal Wife — quiet, dependable partner always tending Fyodor's household next to Grigory.",
-      "connections": ["Wife of Grigory", "Estate housekeeper for Fyodor", "Foster mother of Smerdyakov"],
+      "connections": [
+        "Wife of Grigory",
+        "Estate housekeeper for Fyodor",
+        "Foster mother of Smerdyakov"
+      ],
       "portrait": "portraits/marfa.jpg",
       "initials": "MI",
       "priority": 55,
       "match": {
-        "strong": ["Marfa Ignatyevna", "Marfa", "Ignatyevna"],
-        "first": ["Marfa"],
+        "strong": [
+          "Marfa Ignatyevna",
+          "Marfa",
+          "Ignatyevna"
+        ],
+        "first": [
+          "Marfa"
+        ],
         "titles": [],
         "ambiguous": []
       }
@@ -246,17 +486,32 @@
       "short_name": "Lizaveta",
       "patronymic": null,
       "age": "deceased",
-      "nicknames": ["Stinking Lizaveta", "Lizaveta"],
-      "variants": ["Smerdyashchaya"],
+      "nicknames": [
+        "Stinking Lizaveta",
+        "Lizaveta"
+      ],
+      "variants": [
+        "Smerdyashchaya"
+      ],
       "role": "Destitute, mute, simple-minded town woman (deceased; Book III backstory). Died giving birth to Smerdyakov in Fyodor's garden; local townsfolk suspect Fyodor was the father.",
       "hook": "Smerdyakov's Mother — town pity for her explains Smerdyakov's unusual surname and bitter social status.",
-      "connections": ["Biological mother of Smerdyakov", "Pitied by town & Grigory"],
+      "connections": [
+        "Biological mother of Smerdyakov",
+        "Pitied by town & Grigory"
+      ],
       "portrait": "portraits/lizaveta.jpg",
       "initials": "LS",
       "priority": 38,
       "match": {
-        "strong": ["Lizaveta Smerdyashchaya", "Stinking Lizaveta", "Lizaveta", "Smerdyashchaya"],
-        "first": ["Lizaveta"],
+        "strong": [
+          "Lizaveta Smerdyashchaya",
+          "Stinking Lizaveta",
+          "Lizaveta",
+          "Smerdyashchaya"
+        ],
+        "first": [
+          "Lizaveta"
+        ],
         "titles": [],
         "ambiguous": []
       }
@@ -268,19 +523,40 @@
       "short_name": "Smerdyakov (Pavel)",
       "patronymic": "Fyodorovich",
       "age": "24",
-      "nicknames": ["Smerdyakov", "Pavel", "Pavel Fyodorovich"],
-      "variants": ["Smerdyakov"],
+      "nicknames": [
+        "Smerdyakov",
+        "Pavel",
+        "Pavel Fyodorovich"
+      ],
+      "variants": [
+        "Smerdyakov"
+      ],
       "role": "Fyodor's valet and gourmet cook; biological son of Lizaveta, raised by Grigory & Marfa, and rumored to be Fyodor's illegitimate son. Suffers from epilepsy; intensely interested in Ivan's philosophical ideas.",
       "hook": "The Aloof Cook — fastidious, prickly, sneering toward peers yet strangely attentive whenever Ivan speaks.",
-      "connections": ["Cook & valet to Fyodor", "Son of Lizaveta; raised by Grigory & Marfa", "Rumored half-brother of the Karamazovs"],
+      "connections": [
+        "Cook & valet to Fyodor",
+        "Son of Lizaveta; raised by Grigory & Marfa",
+        "Rumored half-brother of the Karamazovs"
+      ],
       "portrait": "portraits/smerdyakov.jpg",
       "initials": "PS",
       "priority": 88,
       "match": {
-        "strong": ["Pavel Fyodorovich", "Pavel Smerdyakov", "Smerdyakov"],
-        "first": ["Pavel"],
-        "titles": ["the cook", "the valet"],
-        "ambiguous": ["Fyodorovich"]
+        "strong": [
+          "Pavel Fyodorovich",
+          "Pavel Smerdyakov",
+          "Smerdyakov"
+        ],
+        "first": [
+          "Pavel"
+        ],
+        "titles": [
+          "the cook",
+          "the valet"
+        ],
+        "ambiguous": [
+          "Fyodorovich"
+        ]
       }
     },
     {
@@ -290,20 +566,42 @@
       "short_name": "Pyotr Miusov",
       "patronymic": "Alexandrovich",
       "age": "50s",
-      "nicknames": ["Miusov", "Pyotr Alexandrovich"],
-      "variants": ["Peter Miusov", "Aleksandrovich"],
+      "nicknames": [
+        "Miusov",
+        "Pyotr Alexandrovich"
+      ],
+      "variants": [
+        "Peter Miusov",
+        "Aleksandrovich"
+      ],
       "role": "Wealthy, worldly landowner; cousin of Adelaida (Fyodor's 1st wife) and brief childhood guardian of Dmitry; older relative of Kalganov. Visits the monastery over a boundary dispute and Dmitry's feud.",
       "hook": "The Pompous Liberal — lived in Paris, prides himself on refined manners, and despises Fyodor's clowning.",
-      "connections": ["Cousin of Adelaida (1st wife)", "Brief childhood guardian of Dmitry", "Older relative of Kalganov"],
+      "connections": [
+        "Cousin of Adelaida (1st wife)",
+        "Brief childhood guardian of Dmitry",
+        "Older relative of Kalganov"
+      ],
       "lookalike_group": "pyotrs",
       "portrait": "portraits/miusov.jpg",
       "initials": "PM",
       "priority": 68,
       "match": {
-        "strong": ["Pyotr Alexandrovich", "Pyotr Aleksandrovich", "Peter Alexandrovich", "Pyotr Miusov", "Peter Miusov", "Miusov"],
+        "strong": [
+          "Pyotr Alexandrovich",
+          "Pyotr Aleksandrovich",
+          "Peter Alexandrovich",
+          "Pyotr Miusov",
+          "Peter Miusov",
+          "Miusov"
+        ],
         "first": [],
-        "titles": ["the liberal"],
-        "ambiguous": ["Pyotr", "Peter"]
+        "titles": [
+          "the liberal"
+        ],
+        "ambiguous": [
+          "Pyotr",
+          "Peter"
+        ]
       }
     },
     {
@@ -313,20 +611,36 @@
       "short_name": "Kalganov",
       "patronymic": "Fomich",
       "age": "20",
-      "nicknames": ["Kalganov", "Pyotr Fomich"],
-      "variants": ["Peter Kalganov"],
+      "nicknames": [
+        "Kalganov",
+        "Pyotr Fomich"
+      ],
+      "variants": [
+        "Peter Kalganov"
+      ],
       "role": "Quiet, dreamy 20-year-old distant relative of Miusov who accompanies him to the monastery in Book II and turns up at town gatherings later.",
       "hook": "Miusov's Shy Relative — polite, gentle, easily flustered whenever Fyodor makes a public scene.",
-      "connections": ["Distant young relative of Pyotr Miusov"],
+      "connections": [
+        "Distant young relative of Pyotr Miusov"
+      ],
       "lookalike_group": "pyotrs",
       "portrait": "portraits/kalganov.jpg",
       "initials": "PK",
       "priority": 60,
       "match": {
-        "strong": ["Pyotr Fomich", "Peter Fomich", "Pyotr Kalganov", "Peter Kalganov", "Kalganov"],
+        "strong": [
+          "Pyotr Fomich",
+          "Peter Fomich",
+          "Pyotr Kalganov",
+          "Peter Kalganov",
+          "Kalganov"
+        ],
         "first": [],
         "titles": [],
-        "ambiguous": ["Pyotr", "Peter"]
+        "ambiguous": [
+          "Pyotr",
+          "Peter"
+        ]
       }
     },
     {
@@ -336,18 +650,36 @@
       "short_name": "Polyonov (Yefim)",
       "patronymic": "Petrovich",
       "age": "elderly",
-      "nicknames": ["Polyonov", "Yefim Petrovich", "Yefim"],
-      "variants": ["Polenov", "Efim"],
+      "nicknames": [
+        "Polyonov",
+        "Yefim Petrovich",
+        "Yefim"
+      ],
+      "variants": [
+        "Polenov",
+        "Efim"
+      ],
       "role": "Generous provincial marshal of nobility (Book I backstory). Took in young Ivan and Alyosha after Sofya's death, gave them a strong education, and faithfully protected their modest inheritance.",
       "hook": "The Good Guardian — briefly introduced in Book I to explain how Ivan and Alyosha grew up well-cared-for.",
-      "connections": ["Guardian who raised Ivan & Alyosha"],
+      "connections": [
+        "Guardian who raised Ivan & Alyosha"
+      ],
       "portrait": "portraits/polyonov.jpg",
       "initials": "YP",
       "priority": 35,
       "match": {
-        "strong": ["Yefim Petrovich", "Polyonov", "Polenov", "Yefim"],
-        "first": ["Yefim"],
-        "titles": ["marshal of nobility"],
+        "strong": [
+          "Yefim Petrovich",
+          "Polyonov",
+          "Polenov",
+          "Yefim"
+        ],
+        "first": [
+          "Yefim"
+        ],
+        "titles": [
+          "marshal of nobility"
+        ],
         "ambiguous": []
       }
     },
@@ -358,16 +690,25 @@
       "short_name": "Maksimov",
       "patronymic": null,
       "age": "elderly",
-      "nicknames": ["Maksimov"],
-      "variants": ["Maximov"],
+      "nicknames": [
+        "Maksimov"
+      ],
+      "variants": [
+        "Maximov"
+      ],
       "role": "Impoverished elderly landowner who appears at the monastery in Book II and eagerly tags along with Fyodor's carriage as a talkative hanger-on.",
       "hook": "The Quirky Hanger-On — eccentric, sweet-natured old chatterbox who loves storytelling and free meals.",
-      "connections": ["Hanger-on accompanying Fyodor & Miusov"],
+      "connections": [
+        "Hanger-on accompanying Fyodor & Miusov"
+      ],
       "portrait": "portraits/maksimov.jpg",
       "initials": "Mk",
       "priority": 52,
       "match": {
-        "strong": ["Maksimov", "Maximov"],
+        "strong": [
+          "Maksimov",
+          "Maximov"
+        ],
         "first": [],
         "titles": [],
         "ambiguous": []
@@ -380,20 +721,49 @@
       "short_name": "Katerina (Katya)",
       "patronymic": "Ivanovna",
       "age": "23",
-      "nicknames": ["Katya", "Katka", "Katenka", "Katerina Ivanovna"],
-      "variants": ["Verkhovtsev", "Verkhovtseva"],
+      "nicknames": [
+        "Katya",
+        "Katka",
+        "Katenka",
+        "Katerina Ivanovna"
+      ],
+      "variants": [
+        "Verkhovtsev",
+        "Verkhovtseva"
+      ],
       "role": "Wealthy, aristocratic fiancée of Dmitry—though their engagement is strained by pride and Dmitry's passion for Grushenka. Shares a complex, intense bond with Ivan; friend of Alyosha & Mme. Khokhlakova.",
       "hook": "The Proud Martyr — fiercely dignified, dramatic, determined to prove unfailing loyalty even when hurt.",
-      "connections": ["Fiancée of Dmitry Karamazov", "Tense bond with Ivan", "Friend of Alyosha & Mme. Khokhlakova", "Sister of Agafya; daughter of Lt.-Col. Verkhovtsev"],
+      "connections": [
+        "Fiancée of Dmitry Karamazov",
+        "Tense bond with Ivan",
+        "Friend of Alyosha & Mme. Khokhlakova",
+        "Sister of Agafya; daughter of Lt.-Col. Verkhovtsev"
+      ],
       "lookalike_group": "katerinas",
       "portrait": "portraits/katerina.jpg",
       "initials": "KI",
       "priority": 90,
       "match": {
-        "strong": ["Katerina Ivanovna", "Katya", "Katka", "Katenka", "Katyenka", "Katerina Verkhovtseva"],
-        "first": ["Katya"],
-        "titles": ["his fiancée", "my fiancée"],
-        "ambiguous": ["Katerina", "Verkhovtseva", "Verkhovtsev"]
+        "strong": [
+          "Katerina Ivanovna",
+          "Katya",
+          "Katka",
+          "Katenka",
+          "Katyenka",
+          "Katerina Verkhovtseva"
+        ],
+        "first": [
+          "Katya"
+        ],
+        "titles": [
+          "his fiancée",
+          "my fiancée"
+        ],
+        "ambiguous": [
+          "Katerina",
+          "Verkhovtseva",
+          "Verkhovtsev"
+        ]
       }
     },
     {
@@ -403,20 +773,37 @@
       "short_name": "Agafya Ivanovna",
       "patronymic": "Ivanovna",
       "age": "20s",
-      "nicknames": ["Agafya", "Agafya Ivanovna"],
-      "variants": ["Verkhovtsev", "Verkhovtseva"],
+      "nicknames": [
+        "Agafya",
+        "Agafya Ivanovna"
+      ],
+      "variants": [
+        "Verkhovtsev",
+        "Verkhovtseva"
+      ],
       "role": "Katerina Ivanovna's older sister (backstory figure in Book III). Her early acquaintance with Dmitry sets in motion the events that bind Katerina and Dmitry together.",
       "hook": "Katya's Older Sister — don't confuse Agafya (Katya's sister) with Agrafena (Grushenka's formal name).",
-      "connections": ["Older sister of Katerina (Katya)", "Daughter of Lt.-Col. Verkhovtsev"],
+      "connections": [
+        "Older sister of Katerina (Katya)",
+        "Daughter of Lt.-Col. Verkhovtsev"
+      ],
       "lookalike_group": "similar_a",
       "portrait": "portraits/agafya.jpg",
       "initials": "AI",
       "priority": 36,
       "match": {
-        "strong": ["Agafya Ivanovna", "Agafya"],
-        "first": ["Agafya"],
+        "strong": [
+          "Agafya Ivanovna",
+          "Agafya"
+        ],
+        "first": [
+          "Agafya"
+        ],
         "titles": [],
-        "ambiguous": ["Verkhovtseva", "Verkhovtsev"]
+        "ambiguous": [
+          "Verkhovtseva",
+          "Verkhovtsev"
+        ]
       }
     },
     {
@@ -426,19 +813,36 @@
       "short_name": "Lt.-Col. Verkhovtsev",
       "patronymic": null,
       "age": "deceased",
-      "nicknames": ["The Lieutenant-Colonel", "Verkhovtsev"],
-      "variants": ["Verkhovtsev", "Lieutenant-Colonel"],
+      "nicknames": [
+        "The Lieutenant-Colonel",
+        "Verkhovtsev"
+      ],
+      "variants": [
+        "Verkhovtsev",
+        "Lieutenant-Colonel"
+      ],
       "role": "Deceased father of Katerina and Agafya; Dmitry's former regimental commander in the army. A financial crisis involving his regiment originally brought Dmitry and Katerina together.",
       "hook": "Katya's Late Father — explains why Katerina initially felt an intense debt of honor toward Dmitry.",
-      "connections": ["Late father of Katerina & Agafya", "Dmitry's former army commander"],
+      "connections": [
+        "Late father of Katerina & Agafya",
+        "Dmitry's former army commander"
+      ],
       "portrait": "portraits/verkhovtsev.jpg",
       "initials": "LV",
       "priority": 32,
       "match": {
-        "strong": ["Lieutenant-Colonel Verkhovtsev", "Lieutenant-Colonel", "Colonel Verkhovtsev"],
+        "strong": [
+          "Lieutenant-Colonel Verkhovtsev",
+          "Lieutenant-Colonel",
+          "Colonel Verkhovtsev"
+        ],
         "first": [],
-        "titles": ["the lieutenant-colonel"],
-        "ambiguous": ["Verkhovtsev"]
+        "titles": [
+          "the lieutenant-colonel"
+        ],
+        "ambiguous": [
+          "Verkhovtsev"
+        ]
       }
     },
     {
@@ -448,18 +852,45 @@
       "short_name": "Grushenka",
       "patronymic": "Alexandrovna",
       "age": "22",
-      "nicknames": ["Grushenka", "Grusha", "Grushka", "Agrafena"],
-      "variants": ["Svetlov", "Svetlova", "Aleksandrovna"],
+      "nicknames": [
+        "Grushenka",
+        "Grusha",
+        "Grushka",
+        "Agrafena"
+      ],
+      "variants": [
+        "Svetlov",
+        "Svetlova",
+        "Aleksandrovna"
+      ],
       "role": "Shrewd, captivating 22-year-old businesswoman brought to town by Samsonov after an early heartbreak. Both Fyodor and Dmitry compete obsessively for her, placing her directly at odds with Katerina.",
       "hook": "The Town Siren — fiery, playful, sharp with money, far deeper and warmer than local rumors suggest.",
-      "connections": ["Pursued by both Fyodor & Dmitry", "Patronized by Kuzma Samsonov", "Rival of Katerina (Katya)", "Employer of Fenya; hosts Foma"],
+      "connections": [
+        "Pursued by both Fyodor & Dmitry",
+        "Patronized by Kuzma Samsonov",
+        "Rival of Katerina (Katya)",
+        "Employer of Fenya; hosts Foma"
+      ],
       "lookalike_group": "similar_a",
       "portrait": "portraits/grushenka.jpg",
       "initials": "GS",
       "priority": 92,
       "match": {
-        "strong": ["Agrafena Alexandrovna", "Agrafena Aleksandrovna", "Agrafena Svetlova", "Grushenka", "Grusha", "Grushka", "Agrafena", "Svetlova", "Svetlov"],
-        "first": ["Grushenka", "Agrafena"],
+        "strong": [
+          "Agrafena Alexandrovna",
+          "Agrafena Aleksandrovna",
+          "Agrafena Svetlova",
+          "Grushenka",
+          "Grusha",
+          "Grushka",
+          "Agrafena",
+          "Svetlova",
+          "Svetlov"
+        ],
+        "first": [
+          "Grushenka",
+          "Agrafena"
+        ],
         "titles": [],
         "ambiguous": []
       }
@@ -471,18 +902,34 @@
       "short_name": "Kuzma Samsonov",
       "patronymic": "Kuzmich",
       "age": "elderly",
-      "nicknames": ["Samsonov", "Kuzma Kuzmich"],
-      "variants": ["Kuzma"],
+      "nicknames": [
+        "Samsonov",
+        "Kuzma Kuzmich"
+      ],
+      "variants": [
+        "Kuzma"
+      ],
       "role": "Wealthy, gruff elderly merchant who rescued young Grushenka years earlier, taught her finance, and serves as her patron. Dmitry turns to him desperately when scrambling for money.",
       "hook": "Grushenka's Patron — heavy-set, secretive old merchant who guards his fortune closely.",
-      "connections": ["Elderly merchant & patron of Grushenka"],
+      "connections": [
+        "Elderly merchant & patron of Grushenka"
+      ],
       "portrait": "portraits/samsonov.jpg",
       "initials": "KS",
       "priority": 58,
       "match": {
-        "strong": ["Kuzma Kuzmich", "Kuzma Samsonov", "Samsonov", "Kuzma"],
-        "first": ["Samsonov"],
-        "titles": ["the merchant"],
+        "strong": [
+          "Kuzma Kuzmich",
+          "Kuzma Samsonov",
+          "Samsonov",
+          "Kuzma"
+        ],
+        "first": [
+          "Samsonov"
+        ],
+        "titles": [
+          "the merchant"
+        ],
         "ambiguous": []
       }
     },
@@ -493,17 +940,31 @@
       "short_name": "Fenya",
       "patronymic": "Markovna",
       "age": "20s",
-      "nicknames": ["Fenya", "Fedosya", "Fedosya Markovna"],
-      "variants": ["Fenya"],
+      "nicknames": [
+        "Fenya",
+        "Fedosya",
+        "Fedosya Markovna"
+      ],
+      "variants": [
+        "Fenya"
+      ],
       "role": "Grushenka's loyal, observant young maidservant who runs errands, answers the door at Grushenka's cottage, and keeps track of her mistress's visitors.",
       "hook": "Grushenka's Maid — whenever someone knocks at Grushenka's house, Fenya is usually the first face they see.",
-      "connections": ["Loyal maidservant to Grushenka"],
+      "connections": [
+        "Loyal maidservant to Grushenka"
+      ],
       "portrait": "portraits/fenya.jpg",
       "initials": "FM",
       "priority": 50,
       "match": {
-        "strong": ["Fedosya Markovna", "Fedosya", "Fenya"],
-        "first": ["Fenya"],
+        "strong": [
+          "Fedosya Markovna",
+          "Fedosya",
+          "Fenya"
+        ],
+        "first": [
+          "Fenya"
+        ],
         "titles": [],
         "ambiguous": []
       }
@@ -515,17 +976,27 @@
       "short_name": "Foma",
       "patronymic": null,
       "age": "elderly",
-      "nicknames": ["Foma"],
-      "variants": ["Foma"],
+      "nicknames": [
+        "Foma"
+      ],
+      "variants": [
+        "Foma"
+      ],
       "role": "Grumpy elderly distant relative / lodger who lives in a corner of Grushenka's house and helps around her cottage.",
       "hook": "The Cottage Lodger — minor household fixture in Grushenka's home; easy to mix up if unnamed.",
-      "connections": ["Elderly lodger in Grushenka's house"],
+      "connections": [
+        "Elderly lodger in Grushenka's house"
+      ],
       "portrait": "portraits/foma.jpg",
       "initials": "Fo",
       "priority": 34,
       "match": {
-        "strong": ["Foma"],
-        "first": ["Foma"],
+        "strong": [
+          "Foma"
+        ],
+        "first": [
+          "Foma"
+        ],
         "titles": [],
         "ambiguous": []
       }
@@ -537,16 +1008,25 @@
       "short_name": "The Officer (Past)",
       "patronymic": null,
       "age": "backstory",
-      "nicknames": ["The Officer", "the Pole"],
+      "nicknames": [
+        "The Officer",
+        "the Pole"
+      ],
       "variants": [],
       "role": "A former Polish army officer who courted and abandoned Grushenka when she was 17, before Samsonov brought her to town. His memory explains Grushenka's guarded, defiant attitude toward men.",
       "hook": "Grushenka's Past Heartbreak — tied strictly to Grushenka's backstory, not Katerina's.",
-      "connections": ["Former suitor of Grushenka (5 years ago)"],
+      "connections": [
+        "Former suitor of Grushenka (5 years ago)"
+      ],
       "portrait": null,
       "initials": "PO",
       "priority": 28,
       "match": {
-        "strong": ["former betrothed", "that officer", "the officer"],
+        "strong": [
+          "former betrothed",
+          "that officer",
+          "the officer"
+        ],
         "first": [],
         "titles": [],
         "ambiguous": []
@@ -559,20 +1039,49 @@
       "short_name": "Mme. Khokhlakova",
       "patronymic": "Osipovna",
       "age": "33",
-      "nicknames": ["Madame Khokhlakova", "Mrs Khokhlakova", "Katerina Osipovna"],
-      "variants": ["Hohlakov", "Khokhlakov", "Mrs Khokhlakov", "Mme Hohlakov"],
+      "nicknames": [
+        "Madame Khokhlakova",
+        "Mrs Khokhlakova",
+        "Katerina Osipovna"
+      ],
+      "variants": [
+        "Hohlakov",
+        "Khokhlakov",
+        "Mrs Khokhlakov",
+        "Mme Hohlakov"
+      ],
       "role": "Wealthy, excitable local widow (33); mother of Lise; close society friend of Katerina Ivanovna and acquaintance of the Karamazovs. Visits Elder Zosima anxiously seeking certainty in faith.",
       "hook": "The Dramatic Widow — impulsive, chatty, leaps from one grand idea to the next (reliable comic relief!).",
-      "connections": ["Mother of Lise Khokhlakova", "Close friend of Katerina (Katya)", "Seeks counsel from Elder Zosima"],
+      "connections": [
+        "Mother of Lise Khokhlakova",
+        "Close friend of Katerina (Katya)",
+        "Seeks counsel from Elder Zosima"
+      ],
       "lookalike_group": "katerinas",
       "portrait": "portraits/khokhlakova.jpg",
       "initials": "KO",
       "priority": 78,
       "match": {
-        "strong": ["Katerina Osipovna", "Madame Khokhlakova", "Mrs Khokhlakova", "Mrs Khokhlakov", "Madame Khokhlakov", "Mme Khokhlakova", "Mme Hohlakov", "Hohlakov", "Khokhlakova", "Khokhlakovas"],
+        "strong": [
+          "Katerina Osipovna",
+          "Madame Khokhlakova",
+          "Mrs Khokhlakova",
+          "Mrs Khokhlakov",
+          "Madame Khokhlakov",
+          "Mme Khokhlakova",
+          "Mme Hohlakov",
+          "Hohlakov",
+          "Khokhlakova",
+          "Khokhlakovas"
+        ],
         "first": [],
-        "titles": ["lady of little faith"],
-        "ambiguous": ["Katerina", "Khokhlakov"]
+        "titles": [
+          "lady of little faith"
+        ],
+        "ambiguous": [
+          "Katerina",
+          "Khokhlakov"
+        ]
       }
     },
     {
@@ -582,17 +1091,36 @@
       "short_name": "Lise (Liza)",
       "patronymic": null,
       "age": "14",
-      "nicknames": ["Lise", "Liza", "Lizochka"],
-      "variants": ["Lise Hohlakov", "Lise Khokhlakov"],
+      "nicknames": [
+        "Lise",
+        "Liza",
+        "Lizochka"
+      ],
+      "variants": [
+        "Lise Hohlakov",
+        "Lise Khokhlakov"
+      ],
       "role": "Madame Khokhlakova's mischievous, precocious 14-year-old daughter (uses a wheelchair due to leg paralysis). Childhood friend and sharp-witted confidante of Alyosha.",
       "hook": "Alyosha's Witty Confidante — teases her mother mercilessly; oscillates between playful charm and brooding moods.",
-      "connections": ["Daughter of Madame Khokhlakova", "Close friend & confidante of Alyosha"],
+      "connections": [
+        "Daughter of Madame Khokhlakova",
+        "Close friend & confidante of Alyosha"
+      ],
       "portrait": "portraits/lise.jpg",
       "initials": "LK",
       "priority": 74,
       "match": {
-        "strong": ["Lise Khokhlakova", "Liza Khokhlakova", "Lise", "Liza", "Lizochka"],
-        "first": ["Lise", "Liza"],
+        "strong": [
+          "Lise Khokhlakova",
+          "Liza Khokhlakova",
+          "Lise",
+          "Liza",
+          "Lizochka"
+        ],
+        "first": [
+          "Lise",
+          "Liza"
+        ],
         "titles": [],
         "ambiguous": []
       }
@@ -604,19 +1132,43 @@
       "short_name": "Elder Zosima",
       "patronymic": null,
       "age": "65",
-      "nicknames": ["The Elder", "Father Zosima", "Zinovy"],
-      "variants": ["Zossima", "Zosima"],
+      "nicknames": [
+        "The Elder",
+        "Father Zosima",
+        "Zinovy"
+      ],
+      "variants": [
+        "Zossima",
+        "Zosima"
+      ],
       "role": "Beloved, frail spiritual elder at the monastery and Alyosha's mentor. Former military officer turned monk; hosts the tense Karamazov family meeting in Book II and counsels grieving pilgrims.",
       "hook": "The Moral Compass — radiates calm insight; preaches active, forgiving love rather than harsh judgment.",
-      "connections": ["Spiritual mentor to Alyosha", "Opposed by Father Ferapont", "Supported by Father Paisy & Father Iosif"],
+      "connections": [
+        "Spiritual mentor to Alyosha",
+        "Opposed by Father Ferapont",
+        "Supported by Father Paisy & Father Iosif"
+      ],
       "portrait": "portraits/zosima.jpg",
       "initials": "EZ",
       "priority": 86,
       "match": {
-        "strong": ["Elder Zosima", "Father Zosima", "Zosima", "Zossima", "Zinovy"],
-        "first": ["Zosima"],
-        "titles": ["the elder", "the starets"],
-        "ambiguous": ["elder"]
+        "strong": [
+          "Elder Zosima",
+          "Father Zosima",
+          "Zosima",
+          "Zossima",
+          "Zinovy"
+        ],
+        "first": [
+          "Zosima"
+        ],
+        "titles": [
+          "the elder",
+          "the starets"
+        ],
+        "ambiguous": [
+          "elder"
+        ]
       }
     },
     {
@@ -626,18 +1178,34 @@
       "short_name": "Father Superior",
       "patronymic": null,
       "age": "elderly",
-      "nicknames": ["Father Igumen", "The Abbot", "Father Superior"],
-      "variants": ["Igumen", "Abbot"],
+      "nicknames": [
+        "Father Igumen",
+        "The Abbot",
+        "Father Superior"
+      ],
+      "variants": [
+        "Igumen",
+        "Abbot"
+      ],
       "role": "Dignified administrative head of the monastery who invites the Karamazov family and Miusov to a formal lunch in Book II—which Fyodor promptly turns into theater.",
       "hook": "The Patient Host — keeps monastic decorum even when Fyodor tries his hardest to cause a scandal.",
-      "connections": ["Head of the local monastery"],
+      "connections": [
+        "Head of the local monastery"
+      ],
       "portrait": "portraits/abbot.jpg",
       "initials": "FS",
       "priority": 44,
       "match": {
-        "strong": ["Father Superior", "Father Igumen", "the abbot", "Igumen"],
+        "strong": [
+          "Father Superior",
+          "Father Igumen",
+          "the abbot",
+          "Igumen"
+        ],
         "first": [],
-        "titles": ["abbot"],
+        "titles": [
+          "abbot"
+        ],
         "ambiguous": []
       }
     },
@@ -648,17 +1216,33 @@
       "short_name": "Father Paisy",
       "patronymic": null,
       "age": "60s",
-      "nicknames": ["Paisy", "Father Paisy"],
-      "variants": ["Paissy", "Father Paissy"],
+      "nicknames": [
+        "Paisy",
+        "Father Paisy"
+      ],
+      "variants": [
+        "Paissy",
+        "Father Paissy"
+      ],
       "role": "Learned monk and Elder Zosima's staunchest intellectual ally inside the monastery. Engages Ivan on church-and-state philosophy and watches protectively over Alyosha.",
       "hook": "The Scholar Monk — composed, articulate defender of Zosima's teachings.",
-      "connections": ["Scholar-monk ally of Elder Zosima", "Protective toward Alyosha"],
+      "connections": [
+        "Scholar-monk ally of Elder Zosima",
+        "Protective toward Alyosha"
+      ],
       "portrait": "portraits/paisy.jpg",
       "initials": "FP",
       "priority": 66,
       "match": {
-        "strong": ["Father Paisy", "Father Paissy", "Paisy", "Paissy"],
-        "first": ["Paisy"],
+        "strong": [
+          "Father Paisy",
+          "Father Paissy",
+          "Paisy",
+          "Paissy"
+        ],
+        "first": [
+          "Paisy"
+        ],
         "titles": [],
         "ambiguous": []
       }
@@ -670,19 +1254,38 @@
       "short_name": "Father Iosif",
       "patronymic": null,
       "age": "50s",
-      "nicknames": ["Iosif", "Father Iosif", "Father Joseph"],
-      "variants": ["Joseph", "Iosif"],
+      "nicknames": [
+        "Iosif",
+        "Father Iosif",
+        "Father Joseph"
+      ],
+      "variants": [
+        "Joseph",
+        "Iosif"
+      ],
       "role": "Monastery librarian and gentle supporter of Elder Zosima; joins Father Paisy during the Karamazovs' Book II discussions at the hermitage.",
       "hook": "The Quiet Librarian — soft-spoken partner alongside Father Paisy in Zosima's circle.",
-      "connections": ["Monastery librarian; ally of Zosima & Paisy"],
+      "connections": [
+        "Monastery librarian; ally of Zosima & Paisy"
+      ],
       "portrait": "portraits/iosif.jpg",
       "initials": "FI",
       "priority": 48,
       "match": {
-        "strong": ["Father Iosif", "Father Joseph", "Iosif"],
-        "first": ["Iosif"],
-        "titles": ["the librarian"],
-        "ambiguous": ["Joseph"]
+        "strong": [
+          "Father Iosif",
+          "Father Joseph",
+          "Iosif"
+        ],
+        "first": [
+          "Iosif"
+        ],
+        "titles": [
+          "the librarian"
+        ],
+        "ambiguous": [
+          "Joseph"
+        ]
       }
     },
     {
@@ -692,17 +1295,25 @@
       "short_name": "Porfiry",
       "patronymic": null,
       "age": "20s",
-      "nicknames": ["Porfiry"],
+      "nicknames": [
+        "Porfiry"
+      ],
       "variants": [],
       "role": "Fellow young novice at the monastery who attends Elder Zosima alongside Alyosha in the hermitage.",
       "hook": "Alyosha's Fellow Novice — quiet background monk-in-training in Zosima's cell.",
-      "connections": ["Fellow novice attending Elder Zosima"],
+      "connections": [
+        "Fellow novice attending Elder Zosima"
+      ],
       "portrait": null,
       "initials": "Po",
       "priority": 30,
       "match": {
-        "strong": ["Porfiry"],
-        "first": ["Porfiry"],
+        "strong": [
+          "Porfiry"
+        ],
+        "first": [
+          "Porfiry"
+        ],
         "titles": [],
         "ambiguous": []
       }
@@ -714,17 +1325,27 @@
       "short_name": "Father Ferapont",
       "patronymic": null,
       "age": "70s",
-      "nicknames": ["Ferapont", "Father Ferapont"],
+      "nicknames": [
+        "Ferapont",
+        "Father Ferapont"
+      ],
       "variants": [],
       "role": "Elderly, fiercely austere monk living in near-silence on the monastery grounds. Bitterly opposes Elder Zosima, condemning Zosima's gentle warmth as dangerously lax.",
       "hook": "The Fanatic Rival — wears heavy iron chains, fasts strictly, and claims to spot literal devils everywhere.",
-      "connections": ["Hostile rival to Elder Zosima"],
+      "connections": [
+        "Hostile rival to Elder Zosima"
+      ],
       "portrait": "portraits/ferapont.jpg",
       "initials": "FF",
       "priority": 64,
       "match": {
-        "strong": ["Father Ferapont", "Ferapont"],
-        "first": ["Ferapont"],
+        "strong": [
+          "Father Ferapont",
+          "Ferapont"
+        ],
+        "first": [
+          "Ferapont"
+        ],
         "titles": [],
         "ambiguous": []
       }
@@ -736,18 +1357,30 @@
       "short_name": "Monk from Obdorsk",
       "patronymic": null,
       "age": "middle-aged",
-      "nicknames": ["Monk from Obdorsk", "little monk"],
-      "variants": ["Obdorsk"],
+      "nicknames": [
+        "Monk from Obdorsk",
+        "little monk"
+      ],
+      "variants": [
+        "Obdorsk"
+      ],
       "role": "Visiting monk from far-off Siberia staying at the monastery; gossipy and awestruck, eagerly observing both Elder Zosima and Father Ferapont.",
       "hook": "The Curious Outsider — acts as our eyes and ears on monastery factions and rumors.",
-      "connections": ["Visiting monk observing Zosima & Ferapont"],
+      "connections": [
+        "Visiting monk observing Zosima & Ferapont"
+      ],
       "portrait": null,
       "initials": "Ob",
       "priority": 40,
       "match": {
-        "strong": ["from Obdorsk", "Obdorsk"],
+        "strong": [
+          "from Obdorsk",
+          "Obdorsk"
+        ],
         "first": [],
-        "titles": ["little monk"],
+        "titles": [
+          "little monk"
+        ],
         "ambiguous": []
       }
     },
@@ -758,19 +1391,40 @@
       "short_name": "Rakitin",
       "patronymic": "Osipovich",
       "age": "22",
-      "nicknames": ["Rakitin", "Mikhail Osipovich", "Misha"],
-      "variants": ["Mikhail", "Misha"],
+      "nicknames": [
+        "Rakitin",
+        "Mikhail Osipovich",
+        "Misha"
+      ],
+      "variants": [
+        "Mikhail",
+        "Misha"
+      ],
       "role": "Ambitious young divinity student (seminarian) at the monastery whom Alyosha treats kindly, though Rakitin secretly resents him. Eager to push Alyosha toward Grushenka and become a city journalist.",
       "hook": "The Cynical Gossip — smooth-talking careerist who quotes fashionable progressive theories while snooping on everyone.",
-      "connections": ["Seminarian peer of Alyosha (secretly resents him)", "Cousin/connection around Grushenka & town gossip"],
+      "connections": [
+        "Seminarian peer of Alyosha (secretly resents him)",
+        "Cousin/connection around Grushenka & town gossip"
+      ],
       "portrait": "portraits/rakitin.jpg",
       "initials": "MR",
       "priority": 80,
       "match": {
-        "strong": ["Mikhail Osipovich", "Mikhail Rakitin", "Rakitin", "Misha"],
-        "first": ["Rakitin"],
-        "titles": ["the seminarian"],
-        "ambiguous": ["Mikhail"]
+        "strong": [
+          "Mikhail Osipovich",
+          "Mikhail Rakitin",
+          "Rakitin",
+          "Misha"
+        ],
+        "first": [
+          "Rakitin"
+        ],
+        "titles": [
+          "the seminarian"
+        ],
+        "ambiguous": [
+          "Mikhail"
+        ]
       }
     },
     {
@@ -780,17 +1434,25 @@
       "short_name": "Markel",
       "patronymic": null,
       "age": "backstory",
-      "nicknames": ["Markel"],
+      "nicknames": [
+        "Markel"
+      ],
       "variants": [],
       "role": "Elder Zosima's late older brother from Zosima's youth (whom Alyosha deeply reminds Zosima of). A pivotal influence on the roots of Zosima's faith.",
       "hook": "Roots of Zosima's Faith — remembering Markel helps you follow Zosima's deeply moving reflections.",
-      "connections": ["Late older brother of Elder Zosima"],
+      "connections": [
+        "Late older brother of Elder Zosima"
+      ],
       "portrait": null,
       "initials": "Ma",
       "priority": 32,
       "match": {
-        "strong": ["Markel"],
-        "first": ["Markel"],
+        "strong": [
+          "Markel"
+        ],
+        "first": [
+          "Markel"
+        ],
         "titles": [],
         "ambiguous": []
       }
@@ -802,18 +1464,28 @@
       "short_name": "Afanasy",
       "patronymic": null,
       "age": "backstory",
-      "nicknames": ["Afanasy"],
+      "nicknames": [
+        "Afanasy"
+      ],
       "variants": [],
       "role": "Elder Zosima's former military orderly from Zosima's youth as an army officer. Appears in Zosima's formative reflections.",
       "hook": "Roots of Zosima's Faith — the humble orderly from Zosima's pre-monastic past.",
-      "connections": ["Former orderly of young Zosima"],
+      "connections": [
+        "Former orderly of young Zosima"
+      ],
       "portrait": null,
       "initials": "Af",
       "priority": 28,
       "match": {
-        "strong": ["Afanasy"],
-        "first": ["Afanasy"],
-        "titles": ["his orderly"],
+        "strong": [
+          "Afanasy"
+        ],
+        "first": [
+          "Afanasy"
+        ],
+        "titles": [
+          "his orderly"
+        ],
         "ambiguous": []
       }
     },
@@ -824,17 +1496,30 @@
       "short_name": "Prokhorovna",
       "patronymic": "Prokhorovna",
       "age": "elderly",
-      "nicknames": ["Prokhorovna", "Vasenka", "Vasya"],
+      "nicknames": [
+        "Prokhorovna",
+        "Vasenka",
+        "Vasya"
+      ],
       "variants": [],
       "role": "An elderly peasant mother who visits Elder Zosima in Book II, anxiously seeking comfort and news about her long-absent son Vasenka (Vasya).",
       "hook": "Early Pilgrim Scene — part of the \"Women of Faith\" chapter showing Zosima's gift for empathy.",
-      "connections": ["Peasant pilgrim visiting Elder Zosima", "Mother of Vasenka (Vasya)"],
+      "connections": [
+        "Peasant pilgrim visiting Elder Zosima",
+        "Mother of Vasenka (Vasya)"
+      ],
       "portrait": null,
       "initials": "Pr",
       "priority": 30,
       "match": {
-        "strong": ["Prokhorovna", "Vasenka", "Vasya"],
-        "first": ["Prokhorovna"],
+        "strong": [
+          "Prokhorovna",
+          "Vasenka",
+          "Vasya"
+        ],
+        "first": [
+          "Prokhorovna"
+        ],
         "titles": [],
         "ambiguous": []
       }
@@ -846,20 +1531,48 @@
       "short_name": "Capt. Snegiryov",
       "patronymic": "Ilyich",
       "age": "40s",
-      "nicknames": ["The Captain", "Snegiryov", "Nikolay Ilyich"],
-      "variants": ["Nikolai Snegiryov", "Nikolay Snegiryov", "Staff-Captain"],
+      "nicknames": [
+        "The Captain",
+        "Snegiryov",
+        "Nikolay Ilyich"
+      ],
+      "variants": [
+        "Nikolai Snegiryov",
+        "Nikolay Snegiryov",
+        "Staff-Captain"
+      ],
       "role": "Impoverished retired army staff-captain caring for a struggling wife and three children. Publicly humiliated by Dmitry outside a tavern; Alyosha later visits him to offer amends from Katerina.",
       "hook": "The Proud Underdog — masks intense hurt and fierce love for his son behind frantic, self-mocking jokes.",
-      "connections": ["Husband of Arina Petrovna", "Father of Ilyusha, Varvara & Nina", "Humiliated by Dmitry; visited by Alyosha"],
+      "connections": [
+        "Husband of Arina Petrovna",
+        "Father of Ilyusha, Varvara & Nina",
+        "Humiliated by Dmitry; visited by Alyosha"
+      ],
       "lookalike_group": "nikolais",
       "portrait": "portraits/snegiryov.jpg",
       "initials": "NS",
       "priority": 76,
       "match": {
-        "strong": ["Nikolay Ilyich", "Nikolai Ilyich", "Captain Snegiryov", "Staff-Captain Snegiryov", "Snegiryov", "Snegiryova", "staff-captain"],
-        "first": ["Snegiryov"],
-        "titles": ["the captain", "the staff-captain"],
-        "ambiguous": ["Nikolay", "Nikolai"]
+        "strong": [
+          "Nikolay Ilyich",
+          "Nikolai Ilyich",
+          "Captain Snegiryov",
+          "Staff-Captain Snegiryov",
+          "Snegiryov",
+          "Snegiryova",
+          "staff-captain"
+        ],
+        "first": [
+          "Snegiryov"
+        ],
+        "titles": [
+          "the captain",
+          "the staff-captain"
+        ],
+        "ambiguous": [
+          "Nikolay",
+          "Nikolai"
+        ]
       }
     },
     {
@@ -869,18 +1582,32 @@
       "short_name": "Arina Petrovna",
       "patronymic": "Petrovna",
       "age": "40s",
-      "nicknames": ["Arina Petrovna", "Arina"],
-      "variants": ["Snegiryov", "Snegiryova"],
+      "nicknames": [
+        "Arina Petrovna",
+        "Arina"
+      ],
+      "variants": [
+        "Snegiryov",
+        "Snegiryova"
+      ],
       "role": "Captain Snegiryov's frail, distressed wife who suffers from mobility problems and struggles to walk, adding to the family's hardships.",
       "hook": "Snegiryov's Frail Wife — don't mix up Arina with Agrafena (Grushenka) or Agafya (Katya's sister).",
-      "connections": ["Wife of Captain Snegiryov", "Mother of Ilyusha, Varvara & Nina"],
+      "connections": [
+        "Wife of Captain Snegiryov",
+        "Mother of Ilyusha, Varvara & Nina"
+      ],
       "lookalike_group": "similar_a",
       "portrait": "portraits/arina.jpg",
       "initials": "AP",
       "priority": 38,
       "match": {
-        "strong": ["Arina Petrovna", "Arina"],
-        "first": ["Arina"],
+        "strong": [
+          "Arina Petrovna",
+          "Arina"
+        ],
+        "first": [
+          "Arina"
+        ],
         "titles": [],
         "ambiguous": []
       }
@@ -892,17 +1619,31 @@
       "short_name": "Varvara (Varya)",
       "patronymic": "Nikolayevna",
       "age": "20s",
-      "nicknames": ["Varvara", "Varya"],
-      "variants": ["Snegiryova"],
+      "nicknames": [
+        "Varvara",
+        "Varya"
+      ],
+      "variants": [
+        "Snegiryova"
+      ],
       "role": "Captain Snegiryov's sharp-tongued, independent older daughter who studies in St. Petersburg and chafes at the family's poverty and her father's eccentricities.",
       "hook": "The Sharp Elder Daughter — skeptical, blunt, and protective of her own dignity.",
-      "connections": ["Elder daughter of Captain Snegiryov", "Sister of Ilyusha & Nina"],
+      "connections": [
+        "Elder daughter of Captain Snegiryov",
+        "Sister of Ilyusha & Nina"
+      ],
       "portrait": null,
       "initials": "VN",
       "priority": 42,
       "match": {
-        "strong": ["Varvara Nikolayevna", "Varvara", "Varya"],
-        "first": ["Varvara"],
+        "strong": [
+          "Varvara Nikolayevna",
+          "Varvara",
+          "Varya"
+        ],
+        "first": [
+          "Varvara"
+        ],
         "titles": [],
         "ambiguous": []
       }
@@ -914,17 +1655,32 @@
       "short_name": "Nina (Ninochka)",
       "patronymic": "Nikolayevna",
       "age": "20s",
-      "nicknames": ["Nina", "Ninochka"],
-      "variants": ["Snegiryova"],
+      "nicknames": [
+        "Nina",
+        "Ninochka"
+      ],
+      "variants": [
+        "Snegiryova"
+      ],
       "role": "Captain Snegiryov's gentle, kind-hearted younger daughter who has a physical disability (hunchback) and tries to keep peace inside the cramped cottage.",
       "hook": "The Gentle Younger Daughter — soft-spoken contrast to her blunt sister Varvara.",
-      "connections": ["Younger daughter of Captain Snegiryov", "Sister of Ilyusha & Varvara"],
+      "connections": [
+        "Younger daughter of Captain Snegiryov",
+        "Sister of Ilyusha & Varvara"
+      ],
       "portrait": null,
       "initials": "NN",
       "priority": 42,
       "match": {
-        "strong": ["Nina Nikolayevna", "Ninochka", "Nina"],
-        "first": ["Ninochka", "Nina"],
+        "strong": [
+          "Nina Nikolayevna",
+          "Ninochka",
+          "Nina"
+        ],
+        "first": [
+          "Ninochka",
+          "Nina"
+        ],
         "titles": [],
         "ambiguous": []
       }
@@ -936,17 +1692,32 @@
       "short_name": "Ilyusha",
       "patronymic": "Nikolayevich",
       "age": "9–10",
-      "nicknames": ["Ilyusha", "Ilyushechka", "Ilyushka"],
+      "nicknames": [
+        "Ilyusha",
+        "Ilyushechka",
+        "Ilyushka"
+      ],
       "variants": [],
       "role": "Captain Snegiryov's frail, fiercely loyal young son (about 9–10) who witnessed his father's humiliation by Dmitry. Stands up bravely to teasing schoolmates; forms a deep bond with Alyosha.",
       "hook": "The Fierce Little Defender — tiny but utterly fearless whenever anyone mocks his father.",
-      "connections": ["Son of Captain Snegiryov & Arina", "Admires Kolya Krasotkin", "Befriends Alyosha"],
+      "connections": [
+        "Son of Captain Snegiryov & Arina",
+        "Admires Kolya Krasotkin",
+        "Befriends Alyosha"
+      ],
       "portrait": "portraits/ilyusha.jpg",
       "initials": "IS",
       "priority": 75,
       "match": {
-        "strong": ["Ilyusha", "Ilyushechka", "Ilyushka", "Ilyushenka"],
-        "first": ["Ilyusha"],
+        "strong": [
+          "Ilyusha",
+          "Ilyushechka",
+          "Ilyushka",
+          "Ilyushenka"
+        ],
+        "first": [
+          "Ilyusha"
+        ],
         "titles": [],
         "ambiguous": []
       }
@@ -958,20 +1729,41 @@
       "short_name": "Kolya Krasotkin",
       "patronymic": "Ivanovich",
       "age": "13",
-      "nicknames": ["Kolya", "Krasotkin", "Nikolay Ivanovich"],
-      "variants": ["Nikolai Krasotkin"],
+      "nicknames": [
+        "Kolya",
+        "Krasotkin",
+        "Nikolay Ivanovich"
+      ],
+      "variants": [
+        "Nikolai Krasotkin"
+      ],
       "role": "Clever, bold 13-year-old boy raised by a widowed mother; natural leader of the local schoolboys and Ilyusha's idol. Eager to show off his big \"philosophical\" ideas in front of Alyosha.",
       "hook": "The Pint-Sized Philosopher — acts like a world-weary adult at age 13; hilarious, theatrical, secretly warm-hearted.",
-      "connections": ["Son of Anna Krasotkina", "Idol of Ilyusha & schoolboy leader", "Admires Alyosha"],
+      "connections": [
+        "Son of Anna Krasotkina",
+        "Idol of Ilyusha & schoolboy leader",
+        "Admires Alyosha"
+      ],
       "lookalike_group": "nikolais",
       "portrait": "portraits/kolya.jpg",
       "initials": "KK",
       "priority": 82,
       "match": {
-        "strong": ["Nikolay Ivanovich", "Nikolai Ivanovich", "Kolya Krasotkin", "Kolya", "Krasotkin"],
-        "first": ["Kolya"],
+        "strong": [
+          "Nikolay Ivanovich",
+          "Nikolai Ivanovich",
+          "Kolya Krasotkin",
+          "Kolya",
+          "Krasotkin"
+        ],
+        "first": [
+          "Kolya"
+        ],
         "titles": [],
-        "ambiguous": ["Nikolay", "Nikolai"]
+        "ambiguous": [
+          "Nikolay",
+          "Nikolai"
+        ]
       }
     },
     {
@@ -981,19 +1773,36 @@
       "short_name": "Mme. Krasotkina",
       "patronymic": "Fyodorovna",
       "age": "30s",
-      "nicknames": ["Madame Krasotkin", "Anna Fyodorovna"],
-      "variants": ["Krasotkin", "Krasotkina"],
+      "nicknames": [
+        "Madame Krasotkin",
+        "Anna Fyodorovna"
+      ],
+      "variants": [
+        "Krasotkin",
+        "Krasotkina"
+      ],
       "role": "Kolya's anxious, devoted widowed mother who frets constantly over her headstrong son's daring stunts and precocious independence.",
       "hook": "Kolya's Worried Mother — easily flustered whenever Kolya pulls off another dramatic prank.",
-      "connections": ["Widowed mother of Kolya Krasotkin"],
+      "connections": [
+        "Widowed mother of Kolya Krasotkin"
+      ],
       "portrait": null,
       "initials": "AK",
       "priority": 36,
       "match": {
-        "strong": ["Anna Fyodorovna", "Madame Krasotkin", "Mrs Krasotkina", "Krasotkina"],
-        "first": ["Krasotkina"],
+        "strong": [
+          "Anna Fyodorovna",
+          "Madame Krasotkin",
+          "Mrs Krasotkina",
+          "Krasotkina"
+        ],
+        "first": [
+          "Krasotkina"
+        ],
         "titles": [],
-        "ambiguous": ["Anna"]
+        "ambiguous": [
+          "Anna"
+        ]
       }
     },
     {
@@ -1003,19 +1812,34 @@
       "short_name": "Dr. Herzenstube",
       "patronymic": null,
       "age": "elderly",
-      "nicknames": ["The Town Doctor", "Herzenstube"],
+      "nicknames": [
+        "The Town Doctor",
+        "Herzenstube"
+      ],
       "variants": [],
       "role": "Elderly, kind-hearted German physician who has practiced in the Karamazovs' hometown for decades; remembers little Dmitry fondly from childhood and treats local families.",
       "hook": "The Kind German Doctor — absent-minded, warm, fond of quoting old stories and offering simple kindness.",
-      "connections": ["Longtime town physician who remembers young Dmitry"],
+      "connections": [
+        "Longtime town physician who remembers young Dmitry"
+      ],
       "portrait": "portraits/herzenstube.jpg",
       "initials": "DH",
       "priority": 62,
       "match": {
-        "strong": ["Dr. Herzenstube", "Doctor Herzenstube", "Herzenstube"],
-        "first": ["Herzenstube"],
-        "titles": ["the German doctor"],
-        "ambiguous": ["the doctor"]
+        "strong": [
+          "Dr. Herzenstube",
+          "Doctor Herzenstube",
+          "Herzenstube"
+        ],
+        "first": [
+          "Herzenstube"
+        ],
+        "titles": [
+          "the German doctor"
+        ],
+        "ambiguous": [
+          "the doctor"
+        ]
       }
     },
     {
@@ -1025,21 +1849,1162 @@
       "short_name": "Pyotr Perkhotin",
       "patronymic": "Ilyich",
       "age": "20s",
-      "nicknames": ["Perkhotin", "Pyotr Ilyich"],
-      "variants": ["Peter Perkhotin"],
+      "nicknames": [
+        "Perkhotin",
+        "Pyotr Ilyich"
+      ],
+      "variants": [
+        "Peter Perkhotin"
+      ],
       "role": "A practical, level-headed young local government official and town acquaintance of Dmitry Karamazov.",
       "hook": "Dmitry's Practical Acquaintance — calm, observant young official; note he is the 3rd \"Pyotr\" in the book!",
-      "connections": ["Town acquaintance of Dmitry Karamazov"],
+      "connections": [
+        "Town acquaintance of Dmitry Karamazov"
+      ],
       "lookalike_group": "pyotrs",
       "portrait": "portraits/perkhotin.jpg",
       "initials": "PP",
       "priority": 56,
       "match": {
-        "strong": ["Pyotr Ilyich", "Peter Ilyich", "Pyotr Perkhotin", "Perkhotin"],
-        "first": ["Perkhotin"],
-        "titles": ["the civil servant"],
-        "ambiguous": ["Pyotr", "Peter"]
+        "strong": [
+          "Pyotr Ilyich",
+          "Peter Ilyich",
+          "Pyotr Perkhotin",
+          "Perkhotin"
+        ],
+        "first": [
+          "Perkhotin"
+        ],
+        "titles": [
+          "the civil servant"
+        ],
+        "ambiguous": [
+          "Pyotr",
+          "Peter"
+        ]
       }
+    }
+  ],
+  "relationships": [
+    {
+      "a": "fyodor",
+      "b": "dmitry",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Father & rival",
+          "b_to_a": "Eldest son & rival",
+          "label": "Father & eldest son (feuding)",
+          "context": "Eldest son from Fyodor's 1st marriage (to Adelaida). Locked in a bitter feud over inheritance money and Grushenka."
+        }
+      ]
+    },
+    {
+      "a": "fyodor",
+      "b": "ivan",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Father",
+          "b_to_a": "Middle son",
+          "label": "Father & middle son",
+          "context": "Ivan is Fyodor's middle son from his 2nd marriage (to Sofya); cool, rational observer living under his father's roof."
+        }
+      ]
+    },
+    {
+      "a": "fyodor",
+      "b": "alexei",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Father",
+          "b_to_a": "Youngest son",
+          "label": "Father & youngest son",
+          "context": "Aleksey (Alyosha) is Fyodor's youngest son from his 2nd marriage (to Sofya); gentle, devout foil to his theatrical father."
+        }
+      ]
+    },
+    {
+      "a": "fyodor",
+      "b": "adelaida",
+      "kind": "romance",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "1st husband",
+          "b_to_a": "1st wife (deceased)",
+          "label": "First marriage",
+          "context": "Fyodor's wealthy first wife, cousin of Pyotr Miusov; mother of Dmitry."
+        }
+      ]
+    },
+    {
+      "a": "fyodor",
+      "b": "sofya",
+      "kind": "romance",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "2nd husband",
+          "b_to_a": "2nd wife (deceased)",
+          "label": "Second marriage",
+          "context": "Fyodor's gentle, fragile second wife; mother of Ivan and Aleksey."
+        }
+      ]
+    },
+    {
+      "a": "fyodor",
+      "b": "smerdyakov",
+      "kind": "service",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Master (rumored father)",
+          "b_to_a": "Cook & valet",
+          "label": "Master & servant (rumored kin)",
+          "context": "Smerdyakov serves as Fyodor's cook and valet and is widely rumored in town to be his illegitimate son."
+        }
+      ]
+    },
+    {
+      "a": "fyodor",
+      "b": "grigory",
+      "kind": "service",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Master",
+          "b_to_a": "Loyal old servant",
+          "label": "Master & manservant",
+          "context": "Grigory has faithfully served the Karamazov estate for decades despite disapproving of Fyodor's behavior."
+        }
+      ]
+    },
+    {
+      "a": "fyodor",
+      "b": "marfa",
+      "kind": "service",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Master",
+          "b_to_a": "Housekeeper",
+          "label": "Master & housekeeper",
+          "context": "Estate housekeeper married to Grigory, running the Karamazov household."
+        }
+      ]
+    },
+    {
+      "a": "fyodor",
+      "b": "grushenka",
+      "kind": "rivalry",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Pursuing suitor",
+          "b_to_a": "Pursued",
+          "label": "One-sided pursuit",
+          "context": "Fyodor aggressively pursues Grushenka, putting him in direct rivalry with his eldest son Dmitry."
+        }
+      ]
+    },
+    {
+      "a": "fyodor",
+      "b": "maksimov",
+      "kind": "social",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Host",
+          "b_to_a": "Hanger-on",
+          "label": "Host & hanger-on",
+          "context": "Eccentric minor landowner who trails along as a hanger-on with Fyodor and Miusov."
+        }
+      ]
+    },
+    {
+      "a": "dmitry",
+      "b": "ivan",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Eldest half-brother",
+          "b_to_a": "Middle half-brother",
+          "label": "Half-brothers",
+          "context": "Sons of Fyodor by different mothers (Adelaida and Sofya); passionate body vs. cool intellect."
+        }
+      ]
+    },
+    {
+      "a": "dmitry",
+      "b": "alexei",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Eldest half-brother",
+          "b_to_a": "Youngest half-brother",
+          "label": "Half-brothers",
+          "context": "Dmitry trusts and opens his heart most freely to his gentle youngest half-brother Alyosha."
+        }
+      ]
+    },
+    {
+      "a": "dmitry",
+      "b": "adelaida",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Son",
+          "b_to_a": "Mother (deceased)",
+          "label": "Mother & son",
+          "context": "Dmitry's late mother, who died after his parents' turbulent first marriage."
+        }
+      ]
+    },
+    {
+      "a": "dmitry",
+      "b": "katerina",
+      "kind": "romance",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Fiancé",
+          "b_to_a": "Fiancée",
+          "label": "Engaged couple",
+          "context": "Formally engaged to Katerina Ivanovna (Katya), though Dmitry's heart is pulled fiercely toward Grushenka."
+        }
+      ]
+    },
+    {
+      "a": "dmitry",
+      "b": "grushenka",
+      "kind": "romance",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Obsessed suitor",
+          "b_to_a": "Object of passion",
+          "label": "Turbulent infatuation",
+          "context": "Dmitry is passionately infatuated with Grushenka, competing directly with his father Fyodor."
+        }
+      ]
+    },
+    {
+      "a": "dmitry",
+      "b": "miusov",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Former ward",
+          "b_to_a": "Childhood guardian",
+          "label": "Guardian & former ward",
+          "context": "Cousin of Dmitry's late mother Adelaida; briefly served as Dmitry's childhood guardian."
+        }
+      ]
+    },
+    {
+      "a": "dmitry",
+      "b": "verkhovtsev",
+      "kind": "service",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Former junior officer",
+          "b_to_a": "Former commander",
+          "label": "Officer & commander",
+          "context": "Lt.-Col. Verkhovtsev (Katerina's late father) was Dmitry's former army commander."
+        }
+      ]
+    },
+    {
+      "a": "dmitry",
+      "b": "snegiryov",
+      "kind": "rivalry",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Humiliated him",
+          "b_to_a": "Humiliated ex-captain",
+          "label": "Public conflict",
+          "context": "Ex-captain Snegiryov was publicly humiliated by Dmitry during a tavern altercation."
+        }
+      ]
+    },
+    {
+      "a": "dmitry",
+      "b": "herzenstube",
+      "kind": "social",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Remembered boy",
+          "b_to_a": "Old town physician",
+          "label": "Old acquaintance",
+          "context": "Longtime town doctor who still remembers Dmitry warmly from childhood."
+        }
+      ]
+    },
+    {
+      "a": "dmitry",
+      "b": "perkhotin",
+      "kind": "social",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Acquaintance",
+          "b_to_a": "Town acquaintance",
+          "label": "Town acquaintances",
+          "context": "Young town official acquainted with Dmitry around town."
+        }
+      ]
+    },
+    {
+      "a": "ivan",
+      "b": "alexei",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Full older brother",
+          "b_to_a": "Full younger brother",
+          "label": "Full brothers",
+          "context": "Both born to Fyodor and his second wife Sofya Ivanovna; raised together by Grigory and Polyonov."
+        }
+      ]
+    },
+    {
+      "a": "ivan",
+      "b": "sofya",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Son",
+          "b_to_a": "Mother (deceased)",
+          "label": "Mother & son",
+          "context": "Ivan's late mother, Fyodor's second wife."
+        }
+      ]
+    },
+    {
+      "a": "ivan",
+      "b": "katerina",
+      "kind": "romance",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Tense bond",
+          "b_to_a": "Tense bond",
+          "label": "Complicated tension",
+          "context": "Ivan and Katerina share a sharp, intense, unresolved bond alongside her engagement to Dmitry."
+        }
+      ]
+    },
+    {
+      "a": "ivan",
+      "b": "smerdyakov",
+      "kind": "rivalry",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Observed intently",
+          "b_to_a": "Watches closely",
+          "label": "Uneasy fascination",
+          "context": "Smerdyakov watches and echoes Ivan's philosophical remarks with intense, quiet interest."
+        }
+      ]
+    },
+    {
+      "a": "alexei",
+      "b": "sofya",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Son",
+          "b_to_a": "Mother (deceased)",
+          "label": "Mother & son",
+          "context": "Alyosha's late mother, remembered tenderly from earliest childhood."
+        }
+      ]
+    },
+    {
+      "a": "alexei",
+      "b": "zosima",
+      "kind": "mentor",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Devoted novice",
+          "b_to_a": "Spiritual elder",
+          "label": "Elder & novice",
+          "context": "Alyosha lives under Elder Zosima's spiritual guidance at the local monastery hermitage."
+        }
+      ]
+    },
+    {
+      "a": "alexei",
+      "b": "paisy",
+      "kind": "mentor",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Protected novice",
+          "b_to_a": "Protector monk",
+          "label": "Scholar-monk & novice",
+          "context": "Father Paisy is Zosima's learned ally and watches over Alyosha protectively."
+        }
+      ]
+    },
+    {
+      "a": "alexei",
+      "b": "lise",
+      "kind": "friendship",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Close confidant",
+          "b_to_a": "Close confidante",
+          "label": "Close friends",
+          "context": "Lise Khokhlakova shares a candid, affectionate bond with Alyosha."
+        }
+      ]
+    },
+    {
+      "a": "alexei",
+      "b": "katerina",
+      "kind": "friendship",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Trusted confidant",
+          "b_to_a": "Confides in",
+          "label": "Trusted friends",
+          "context": "Katerina turns to Alyosha as an honest, steady go-between and listener."
+        }
+      ]
+    },
+    {
+      "a": "alexei",
+      "b": "grushenka",
+      "kind": "friendship",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Gentle listener",
+          "b_to_a": "Confides in",
+          "label": "Unexpected rapport",
+          "context": "Alyosha treats Grushenka with sincerity and without judgment."
+        }
+      ]
+    },
+    {
+      "a": "alexei",
+      "b": "rakitin",
+      "kind": "rivalry",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Peer (open-hearted)",
+          "b_to_a": "Resentful peer",
+          "label": "Uneasy peers",
+          "context": "Fellow monastery-connected seminarian who walks with Alyosha while secretly resenting him."
+        }
+      ]
+    },
+    {
+      "a": "alexei",
+      "b": "ilyusha",
+      "kind": "friendship",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Caring friend",
+          "b_to_a": "Befriended boy",
+          "label": "Older friend & boy",
+          "context": "Alyosha reaches out patiently to young Ilyusha Snegiryov and his schoolboy circle."
+        }
+      ]
+    },
+    {
+      "a": "alexei",
+      "b": "kolya",
+      "kind": "friendship",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Admired older friend",
+          "b_to_a": "Admirer",
+          "label": "Mutual respect",
+          "context": "Thirteen-year-old schoolboy leader Kolya Krasotkin quietly looks up to Alyosha."
+        }
+      ]
+    },
+    {
+      "a": "alexei",
+      "b": "snegiryov",
+      "kind": "friendship",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Compassionate visitor",
+          "b_to_a": "Visited ex-captain",
+          "label": "Supportive connection",
+          "context": "Alyosha visits Captain Snegiryov's impoverished household to offer sincere help."
+        }
+      ]
+    },
+    {
+      "a": "alexei",
+      "b": "polyonov",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Raised ward",
+          "b_to_a": "Childhood guardian",
+          "label": "Guardian & ward",
+          "context": "Yefim Polyonov generously took in and educated Ivan and Alyosha after Sofya's death."
+        }
+      ]
+    },
+    {
+      "a": "ivan",
+      "b": "polyonov",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Raised ward",
+          "b_to_a": "Childhood guardian",
+          "label": "Guardian & ward",
+          "context": "Yefim Polyonov raised and educated Ivan alongside Alyosha."
+        }
+      ]
+    },
+    {
+      "a": "adelaida",
+      "b": "miusov",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Cousin",
+          "b_to_a": "Cousin",
+          "label": "Cousins",
+          "context": "Pyotr Miusov is Adelaida's liberal, European-minded cousin."
+        }
+      ]
+    },
+    {
+      "a": "sofya",
+      "b": "grigory",
+      "kind": "service",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Mistress (deceased)",
+          "b_to_a": "Protective servant",
+          "label": "Household care",
+          "context": "Grigory looked after Sofya's two young boys Ivan and Alyosha after her death."
+        }
+      ]
+    },
+    {
+      "a": "grigory",
+      "b": "marfa",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Husband",
+          "b_to_a": "Wife",
+          "label": "Married couple",
+          "context": "Long-married servant and housekeeper running Fyodor Karamazov's house."
+        }
+      ]
+    },
+    {
+      "a": "grigory",
+      "b": "smerdyakov",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Foster father",
+          "b_to_a": "Foster son",
+          "label": "Foster father & son",
+          "context": "Grigory rescued and raised Smerdyakov from infancy alongside his wife Marfa."
+        }
+      ]
+    },
+    {
+      "a": "marfa",
+      "b": "smerdyakov",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Foster mother",
+          "b_to_a": "Foster son",
+          "label": "Foster mother & son",
+          "context": "Marfa fostered Smerdyakov from birth as part of the Karamazov household."
+        }
+      ]
+    },
+    {
+      "a": "grigory",
+      "b": "lizaveta",
+      "kind": "social",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Pitied & sheltered",
+          "b_to_a": "Pitied town woman",
+          "label": "Charitable care",
+          "context": "Grigory pitied and looked after the wandering town woman Lizaveta."
+        }
+      ]
+    },
+    {
+      "a": "lizaveta",
+      "b": "smerdyakov",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Biological mother",
+          "b_to_a": "Son",
+          "label": "Mother & son",
+          "context": "Lizaveta gave birth to Smerdyakov, who was then fostered by Grigory and Marfa."
+        }
+      ]
+    },
+    {
+      "a": "miusov",
+      "b": "kalganov",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Older relative",
+          "b_to_a": "Young relative",
+          "label": "Distant relatives",
+          "context": "Kalganov is a dreamy, observant young relative accompanying Pyotr Miusov."
+        }
+      ]
+    },
+    {
+      "a": "miusov",
+      "b": "maksimov",
+      "kind": "social",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Reluctant companion",
+          "b_to_a": "Hanger-on",
+          "label": "Awkward companions",
+          "context": "Maksimov tags along with Miusov and Fyodor during the monastery visit."
+        }
+      ]
+    },
+    {
+      "a": "katerina",
+      "b": "agafya",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Younger sister",
+          "b_to_a": "Older sister",
+          "label": "Sisters",
+          "context": "Daughters of the late Lt.-Col. Verkhovtsev."
+        }
+      ]
+    },
+    {
+      "a": "katerina",
+      "b": "verkhovtsev",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Daughter",
+          "b_to_a": "Late father",
+          "label": "Father & daughter",
+          "context": "Daughter of Dmitry's former army commander."
+        }
+      ]
+    },
+    {
+      "a": "agafya",
+      "b": "verkhovtsev",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Daughter",
+          "b_to_a": "Late father",
+          "label": "Father & daughter",
+          "context": "Older daughter of Dmitry's former army commander."
+        }
+      ]
+    },
+    {
+      "a": "katerina",
+      "b": "grushenka",
+      "kind": "rivalry",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Proud rival",
+          "b_to_a": "Wary rival",
+          "label": "Romantic rivalry",
+          "context": "Both women stand at opposite poles of Dmitry's tangled heart."
+        }
+      ]
+    },
+    {
+      "a": "katerina",
+      "b": "khokhlakova",
+      "kind": "friendship",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Close friend",
+          "b_to_a": "Close friend",
+          "label": "Close friends",
+          "context": "Madame Khokhlakova keeps close society with Katerina Ivanovna."
+        }
+      ]
+    },
+    {
+      "a": "grushenka",
+      "b": "samsonov",
+      "kind": "service",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Patronized ward",
+          "b_to_a": "Elderly patron",
+          "label": "Patron & protégée",
+          "context": "Wealthy elderly merchant Kuzma Samsonov acts as Grushenka's longtime patron."
+        }
+      ]
+    },
+    {
+      "a": "grushenka",
+      "b": "fenya",
+      "kind": "service",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Employer",
+          "b_to_a": "Loyal maidservant",
+          "label": "Mistress & maid",
+          "context": "Fenya is Grushenka's devoted household maidservant."
+        }
+      ]
+    },
+    {
+      "a": "grushenka",
+      "b": "foma",
+      "kind": "social",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Host",
+          "b_to_a": "Elderly lodger",
+          "label": "Host & lodger",
+          "context": "Elderly lodger residing in Grushenka's household."
+        }
+      ]
+    },
+    {
+      "a": "grushenka",
+      "b": "polish_officer",
+      "kind": "romance",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Former fiancée",
+          "b_to_a": "Former suitor",
+          "label": "Past attachment",
+          "context": "Grushenka's former suitor from five years before the novel opens."
+        }
+      ]
+    },
+    {
+      "a": "grushenka",
+      "b": "rakitin",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Cousin / link",
+          "b_to_a": "Cousin / gossip link",
+          "label": "Town/family tie",
+          "context": "Rakitin claims a cousin-like link around Grushenka and tracks town gossip closely."
+        }
+      ]
+    },
+    {
+      "a": "khokhlakova",
+      "b": "lise",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Mother",
+          "b_to_a": "Daughter",
+          "label": "Mother & daughter",
+          "context": "Wealthy estate widow raising her bright, impulsive daughter Lise."
+        }
+      ]
+    },
+    {
+      "a": "khokhlakova",
+      "b": "zosima",
+      "kind": "mentor",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Seeks counsel",
+          "b_to_a": "Spiritual counselor",
+          "label": "Pilgrim & elder",
+          "context": "Madame Khokhlakova visits Elder Zosima anxiously seeking spiritual guidance."
+        }
+      ]
+    },
+    {
+      "a": "zosima",
+      "b": "ferapont",
+      "kind": "rivalry",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Opposed elder",
+          "b_to_a": "Hostile rival",
+          "label": "Monastic rivals",
+          "context": "Severe ascetic Father Ferapont sharply opposes Elder Zosima's gentle authority."
+        }
+      ]
+    },
+    {
+      "a": "zosima",
+      "b": "paisy",
+      "kind": "friendship",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Elder",
+          "b_to_a": "Scholar-monk ally",
+          "label": "Trusted allies",
+          "context": "Father Paisy is Zosima's staunch learned defender inside the monastery."
+        }
+      ]
+    },
+    {
+      "a": "zosima",
+      "b": "iosif",
+      "kind": "friendship",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Elder",
+          "b_to_a": "Librarian ally",
+          "label": "Trusted allies",
+          "context": "Monastery librarian Father Iosif stands loyally with Zosima and Paisy."
+        }
+      ]
+    },
+    {
+      "a": "zosima",
+      "b": "porfiry",
+      "kind": "mentor",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Attended elder",
+          "b_to_a": "Fellow novice",
+          "label": "Elder & novice",
+          "context": "Porfiry assists Elder Zosima as a fellow novice alongside Alyosha."
+        }
+      ]
+    },
+    {
+      "a": "zosima",
+      "b": "abbot",
+      "kind": "service",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Hermitage elder",
+          "b_to_a": "Father Superior",
+          "label": "Monastery leadership",
+          "context": "The Abbot heads the monastery overseeing Zosima's hermitage."
+        }
+      ]
+    },
+    {
+      "a": "zosima",
+      "b": "obdorsk_monk",
+      "kind": "social",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Observed elder",
+          "b_to_a": "Visiting monk",
+          "label": "Visiting observer",
+          "context": "A curious monk from Obdorsk observing both Zosima and Ferapont."
+        }
+      ]
+    },
+    {
+      "a": "zosima",
+      "b": "markel",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Younger brother",
+          "b_to_a": "Late older brother",
+          "label": "Brothers",
+          "context": "Zosima's elder brother from his youth, remembered with deep devotion."
+        }
+      ]
+    },
+    {
+      "a": "zosima",
+      "b": "afanasy",
+      "kind": "service",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Former young officer",
+          "b_to_a": "Former orderly",
+          "label": "Past service",
+          "context": "Zosima's loyal military orderly from his early youth."
+        }
+      ]
+    },
+    {
+      "a": "zosima",
+      "b": "prokhorovna",
+      "kind": "mentor",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Comforter",
+          "b_to_a": "Peasant pilgrim",
+          "label": "Elder & pilgrim",
+          "context": "Peasant pilgrim visiting the hermitage seeking comfort from Elder Zosima."
+        }
+      ]
+    },
+    {
+      "a": "paisy",
+      "b": "iosif",
+      "kind": "friendship",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Ally monk",
+          "b_to_a": "Librarian ally",
+          "label": "Monastic allies",
+          "context": "Fellow educated monks aligned with Elder Zosima."
+        }
+      ]
+    },
+    {
+      "a": "ferapont",
+      "b": "obdorsk_monk",
+      "kind": "social",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Observed ascetic",
+          "b_to_a": "Visiting monk",
+          "label": "Visiting observer",
+          "context": "The visiting monk from Obdorsk seeks out Father Ferapont as well as Zosima."
+        }
+      ]
+    },
+    {
+      "a": "snegiryov",
+      "b": "arina",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Husband",
+          "b_to_a": "Wife",
+          "label": "Married couple",
+          "context": "Impoverished ex-captain and his frail, devoted wife."
+        }
+      ]
+    },
+    {
+      "a": "snegiryov",
+      "b": "ilyusha",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Father",
+          "b_to_a": "Son",
+          "label": "Father & son",
+          "context": "Captain Snegiryov fiercely loves and defends his fragile young son Ilyusha."
+        }
+      ]
+    },
+    {
+      "a": "snegiryov",
+      "b": "varvara",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Father",
+          "b_to_a": "Elder daughter",
+          "label": "Father & daughter",
+          "context": "Varvara helps hold the struggling Snegiryov family together."
+        }
+      ]
+    },
+    {
+      "a": "snegiryov",
+      "b": "nina",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Father",
+          "b_to_a": "Younger daughter",
+          "label": "Father & daughter",
+          "context": "Nina (Ninochka) is the Snegiryovs' younger daughter."
+        }
+      ]
+    },
+    {
+      "a": "arina",
+      "b": "ilyusha",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Mother",
+          "b_to_a": "Son",
+          "label": "Mother & son",
+          "context": "Frail mother of Ilyusha Snegiryov."
+        }
+      ]
+    },
+    {
+      "a": "arina",
+      "b": "varvara",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Mother",
+          "b_to_a": "Elder daughter",
+          "label": "Mother & daughter",
+          "context": "Mother of Varvara Snegiryov."
+        }
+      ]
+    },
+    {
+      "a": "arina",
+      "b": "nina",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Mother",
+          "b_to_a": "Younger daughter",
+          "label": "Mother & daughter",
+          "context": "Mother of Nina Snegiryov."
+        }
+      ]
+    },
+    {
+      "a": "ilyusha",
+      "b": "varvara",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Brother",
+          "b_to_a": "Elder sister",
+          "label": "Siblings",
+          "context": "Children of Captain Snegiryov and Arina Petrovna."
+        }
+      ]
+    },
+    {
+      "a": "ilyusha",
+      "b": "nina",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Brother",
+          "b_to_a": "Younger sister",
+          "label": "Siblings",
+          "context": "Children of Captain Snegiryov and Arina Petrovna."
+        }
+      ]
+    },
+    {
+      "a": "varvara",
+      "b": "nina",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Elder sister",
+          "b_to_a": "Younger sister",
+          "label": "Sisters",
+          "context": "Daughters of Captain Snegiryov and Arina Petrovna."
+        }
+      ]
+    },
+    {
+      "a": "ilyusha",
+      "b": "kolya",
+      "kind": "friendship",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Devoted admirer",
+          "b_to_a": "Idol & leader",
+          "label": "Schoolboy friends",
+          "context": "Ilyusha idolizes the bold 13-year-old schoolboy leader Kolya Krasotkin."
+        }
+      ]
+    },
+    {
+      "a": "kolya",
+      "b": "anna_krasotkina",
+      "kind": "family",
+      "stages": [
+        {
+          "from_sec": 0,
+          "a_to_b": "Son",
+          "b_to_a": "Widowed mother",
+          "label": "Mother & son",
+          "context": "Madame Krasotkina raises her spirited 13-year-old son Kolya."
+        }
+      ]
     }
   ]
 }

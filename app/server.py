@@ -122,6 +122,7 @@ class CompanionServer:
 
         # Last broadcast scene key to avoid redundant SSE pushes
         self._last_scene_sig: tuple[Any, ...] | None = None
+        self._last_rel_sig = self.characters.relationships_signature(self.high_water_sec)
 
         # Active SSE subscriber queues
         self._sse_clients: set[asyncio.Queue[tuple[str, bytes]]] = set()
@@ -180,6 +181,15 @@ class CompanionServer:
             self._last_scene_sig = sig
             self._broadcast("scene", scene)
         return scene
+
+    def _broadcast_relationships_if_changed(self) -> None:
+        sig = self.characters.relationships_signature(self.high_water_sec)
+        if sig != self._last_rel_sig:
+            self._last_rel_sig = sig
+            self._broadcast(
+                "relationships_updated",
+                {"relationships": self.characters.active_relationships(self.high_water_sec)},
+            )
 
     def _update_high_water(self, pos: float, paused: bool) -> bool:
         """Advance high-water monotonically only after 3s of continuous forward playback."""
@@ -245,6 +255,7 @@ class CompanionServer:
                     "chapters": self.timeline.chapters_for_ui(self.high_water_sec),
                 },
             )
+            self._broadcast_relationships_if_changed()
             self._broadcast_scene_if_changed(force=True)
             self._flush_state(force=True)
         elif kind == "discrete":
@@ -463,7 +474,7 @@ class CompanionServer:
                     "peek_enabled": self.peek_enabled,
                     "peek_paragraph_mode": self.peek_paragraph_mode,
                 },
-                "characters_data": self.characters.to_bootstrap_payload(),
+                "characters_data": self.characters.to_bootstrap_payload(self.high_water_sec),
                 "locations": self._scan_locations(),
             }
             await self._send_json(writer, 200, payload, head_only=(method == "HEAD"))
@@ -536,6 +547,7 @@ class CompanionServer:
                 "chapters_updated",
                 {"high_water_sec": round(self.high_water_sec, 3), "chapters": chapters},
             )
+            self._broadcast_relationships_if_changed()
             scene = self._broadcast_scene_if_changed(force=True)
             self._broadcast("tick", self._player_payload())
             await self._send_json(
