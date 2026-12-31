@@ -105,6 +105,7 @@ class CompanionServer:
             initial_volume=self.saved.volume,
             initial_speed=self.saved.speed,
             initial_mute=self.saved.mute,
+            initial_trim_silence=self.saved.trim_silence,
             fallback_duration=self.timeline.duration_sec(),
             on_event=self._on_mpv_event,
         )
@@ -222,6 +223,7 @@ class CompanionServer:
             speed=self.mpv.speed,
             peek_enabled=self.peek_enabled,
             peek_paragraph_mode=self.peek_paragraph_mode,
+            trim_silence=self.mpv.trim_silence,
         )
         self._state_dirty = False
 
@@ -585,6 +587,10 @@ class CompanionServer:
                     await self.mpv.set_speed(float(data.get("speed", 1.0)))
                 case "toggle_loop":
                     await self.mpv.toggle_loop()
+                case "toggle_trim_silence":
+                    await self.mpv.toggle_trim_silence()
+                case "set_trim_silence":
+                    await self.mpv.set_trim_silence(bool(data.get("enabled", False)))
                 case "ab_loop":
                     await self.mpv.ab_loop()
                 case "jump_chapter":

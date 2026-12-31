@@ -150,6 +150,12 @@ function updateTransport(p = state.player) {
   }
 
   $("play-icon").innerHTML = p.paused ? "&#9654;" : "&#10074;&#10074;";
+  const silenceOn = Boolean(p.trim_silence);
+  $("btn-silence").classList.toggle("is-active", silenceOn);
+  $("btn-silence").setAttribute("aria-pressed", String(silenceOn));
+  $("btn-silence").title = silenceOn
+    ? "Silence trimming ON — click or press s to keep original pauses"
+    : "Silence trimming OFF (original pauses) — click or press s to enable";
   $("btn-loop").classList.toggle("is-active", Boolean(p.loop_file));
   $("btn-ab-loop").classList.toggle("is-active", p.ab_loop_a !== null || p.ab_loop_b !== null);
   $("btn-ab-loop").textContent = p.ab_loop_a !== null && p.ab_loop_b === null ? "A→…" : "A-B";
@@ -964,6 +970,12 @@ function bindKeyboard() {
         ev.preventDefault();
         control("toggle_mute").catch(() => {});
         break;
+      case "s":
+        ev.preventDefault();
+        control("toggle_trim_silence")
+          .then((r) => showToast(r.player.trim_silence ? "Silence trim ON" : "Silence trim OFF (natural pauses)"))
+          .catch(() => {});
+        break;
       case "r":
         ev.preventDefault();
         control("toggle_loop")
@@ -1038,6 +1050,11 @@ function bindUI() {
   $("btn-fwd-30").addEventListener("click", () => queueSeekRelative(30, () => { updateTransport(); schedulePeekRefresh(); }));
   $("btn-prev-ch").addEventListener("click", () => control("prev_chapter").catch(() => {}));
   $("btn-next-ch").addEventListener("click", () => control("next_chapter").catch(() => {}));
+  $("btn-silence").addEventListener("click", () => {
+    control("toggle_trim_silence")
+      .then((r) => showToast(r.player.trim_silence ? "Silence trim ON" : "Silence trim OFF (natural pauses)"))
+      .catch(() => {});
+  });
   $("btn-loop").addEventListener("click", () => control("toggle_loop").catch(() => {}));
   $("btn-ab-loop").addEventListener("click", () => control("ab_loop").catch(() => {}));
   $("btn-mute").addEventListener("click", () => control("toggle_mute").catch(() => {}));

@@ -42,6 +42,7 @@ class MpvController:
         initial_volume: float,
         initial_speed: float,
         initial_mute: bool,
+        initial_trim_silence: bool = False,
         fallback_duration: float = 0.0,
         on_event: EventCallback | None = None,
     ) -> None:
@@ -60,6 +61,7 @@ class MpvController:
         self.volume: float = max(0.0, min(150.0, initial_volume))
         self.mute: bool = bool(initial_mute)
         self.speed: float = max(0.5, min(2.5, initial_speed))
+        self.trim_silence: bool = bool(initial_trim_silence)
         self.mpv_chapter: int | None = None
         self.loop_file: bool = False
         self.ab_loop_a: float | None = None
@@ -94,6 +96,7 @@ class MpvController:
             "volume": round(self.volume, 1),
             "mute": self.mute,
             "speed": round(self.speed, 2),
+            "trim_silence": self.trim_silence,
             "loop_file": self.loop_file,
             "ab_loop_a": round(self.ab_loop_a, 3) if self.ab_loop_a is not None else None,
             "ab_loop_b": round(self.ab_loop_b, 3) if self.ab_loop_b is not None else None,
@@ -123,6 +126,7 @@ class MpvController:
             f"--volume={self.volume:.1f}",
             f"--speed={self.speed:.2f}",
             f"--mute={'yes' if self.mute else 'no'}",
+            f"--script-opts-append=dusky_silence-enabled={'yes' if self.trim_silence else 'no'}",
             f"--input-ipc-server={self._socket_path}",
         ]
         if start_pos > 0.1:
@@ -458,6 +462,20 @@ class MpvController:
         await self.command("set_property", "loop-file", "inf" if next_loop else "no")
         self.loop_file = next_loop
         return self.snapshot()
+
+    async def set_trim_silence(self, enabled: bool) -> dict[str, Any]:
+        target = bool(enabled)
+        await self.command(
+            "change-list",
+            "script-opts",
+            "append",
+            f"dusky_silence-enabled={'yes' if target else 'no'}",
+        )
+        self.trim_silence = target
+        return self.snapshot()
+
+    async def toggle_trim_silence(self) -> dict[str, Any]:
+        return await self.set_trim_silence(not self.trim_silence)
 
     async def ab_loop(self) -> dict[str, Any]:
         await self.command("ab-loop")

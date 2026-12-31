@@ -19,6 +19,7 @@ class PlaybackState:
     speed: float
     peek_enabled: bool
     peek_paragraph_mode: bool
+    trim_silence: bool
     updated_at: float
 
     def to_dict(self) -> dict[str, float | bool]:
@@ -30,6 +31,7 @@ class PlaybackState:
             "speed": round(self.speed, 2),
             "peek_enabled": self.peek_enabled,
             "peek_paragraph_mode": self.peek_paragraph_mode,
+            "trim_silence": self.trim_silence,
             "updated_at": self.updated_at,
         }
 
@@ -60,6 +62,7 @@ class StateStore:
                 speed REAL NOT NULL DEFAULT 1.0,
                 peek_enabled INTEGER NOT NULL DEFAULT 0,
                 peek_paragraph_mode INTEGER NOT NULL DEFAULT 0,
+                trim_silence INTEGER NOT NULL DEFAULT 0,
                 updated_at REAL NOT NULL DEFAULT 0.0
             )
             """
@@ -70,11 +73,15 @@ class StateStore:
             self._conn.execute(
                 "ALTER TABLE playback_state ADD COLUMN peek_paragraph_mode INTEGER NOT NULL DEFAULT 0"
             )
+        if "trim_silence" not in cols:
+            self._conn.execute(
+                "ALTER TABLE playback_state ADD COLUMN trim_silence INTEGER NOT NULL DEFAULT 0"
+            )
         self._conn.execute(
             """
             INSERT OR IGNORE INTO playback_state
-                (id, position_sec, high_water_sec, volume, mute, speed, peek_enabled, peek_paragraph_mode, updated_at)
-            VALUES (1, 0.0, 0.0, 100.0, 0, 1.0, 0, 0, ?)
+                (id, position_sec, high_water_sec, volume, mute, speed, peek_enabled, peek_paragraph_mode, trim_silence, updated_at)
+            VALUES (1, 0.0, 0.0, 100.0, 0, 1.0, 0, 0, 0, ?)
             """,
             (time.time(),),
         )
@@ -82,13 +89,13 @@ class StateStore:
     def load(self) -> PlaybackState:
         row = self._conn.execute(
             """
-            SELECT position_sec, high_water_sec, volume, mute, speed, peek_enabled, peek_paragraph_mode, updated_at
+            SELECT position_sec, high_water_sec, volume, mute, speed, peek_enabled, peek_paragraph_mode, trim_silence, updated_at
             FROM playback_state
             WHERE id = 1
             """
         ).fetchone()
         if row is None:
-            return PlaybackState(0.0, 0.0, 100.0, False, 1.0, False, False, time.time())
+            return PlaybackState(0.0, 0.0, 100.0, False, 1.0, False, False, False, time.time())
         return PlaybackState(
             position_sec=max(0.0, float(row[0])),
             high_water_sec=max(0.0, float(row[1])),
@@ -97,7 +104,8 @@ class StateStore:
             speed=max(0.5, min(2.5, float(row[4]))),
             peek_enabled=bool(row[5]),
             peek_paragraph_mode=bool(row[6]),
-            updated_at=float(row[7]),
+            trim_silence=bool(row[7]),
+            updated_at=float(row[8]),
         )
 
     def update(
@@ -110,6 +118,7 @@ class StateStore:
         speed: float | UNCHANGED = UNCHANGED,
         peek_enabled: bool | UNCHANGED = UNCHANGED,
         peek_paragraph_mode: bool | UNCHANGED = UNCHANGED,
+        trim_silence: bool | UNCHANGED = UNCHANGED,
     ) -> PlaybackState:
         """Atomically update any subset of state fields; high_water_sec stays monotonic."""
         now = time.time()
@@ -139,6 +148,7 @@ class StateStore:
                 if peek_paragraph_mode is UNCHANGED
                 else bool(peek_paragraph_mode)
             )
+            new_trim = cur.trim_silence if trim_silence is UNCHANGED else bool(trim_silence)
 
             self._conn.execute(
                 """
@@ -150,6 +160,7 @@ class StateStore:
                     speed = ?,
                     peek_enabled = ?,
                     peek_paragraph_mode = ?,
+                    trim_silence = ?,
                     updated_at = ?
                 WHERE id = 1
                 """,
@@ -161,6 +172,7 @@ class StateStore:
                     new_spd,
                     1 if new_peek else 0,
                     1 if new_para else 0,
+                    1 if new_trim else 0,
                     now,
                 ),
             )
@@ -173,6 +185,7 @@ class StateStore:
                 speed=new_spd,
                 peek_enabled=new_peek,
                 peek_paragraph_mode=new_para,
+                trim_silence=new_trim,
                 updated_at=now,
             )
         except Exception:

@@ -10,6 +10,7 @@ export const state = {
     volume: 100,
     mute: false,
     speed: 1.0,
+    trim_silence: false,
     loop_file: false,
     ab_loop_a: null,
     ab_loop_b: null,
