@@ -42,6 +42,10 @@ let peekRefreshTimer = null;
 let quizOrder = [];
 let quizIdx = 0;
 let quizRevealed = false;
+let quizDir = 0; // 0 = Portrait -> Name, 1 = Name/Nickname -> Portrait
+let quizOnlyUnmastered = false;
+let quizMastery = {};
+try { quizMastery = JSON.parse(localStorage.getItem("bk_quiz_mastery") || "{}") || {}; } catch { quizMastery = {}; }
 const VALID_PALETTES = new Set(["ember", "woodland", "ocean"]);
 
 const $ = (id) => document.getElementById(id);
@@ -330,34 +334,55 @@ function fuzzyScore(char, qRaw) {
   const qf = foldFuzzy(q);
   const tokens = [...new Set(q.split(/\s+/).filter(Boolean))];
   const fields = [
-    [char.display_name, 140],
-    [char.short_name, 130],
-    [char.patronymic || "", 80],
-    ...(char.nicknames || []).map((n) => [n, 120]),
-    ...(char.variants || []).map((v) => [v, 90]),
-    [char.hook || "", 20],
-    [char.role || "", 10],
-    ...(char.connections || []).map((c) => [c, 15]),
+    [char.display_name, 140, true],
+    [char.short_name, 130, true],
+    [char.patronymic || "", 80, true],
+    ...(char.nicknames || []).map((n) => [n, 120, true]),
+    ...(char.variants || []).map((v) => [v, 90, true]),
+    [char.hook || "", 20, false],
+    [char.role || "", 10, false],
+    ...(char.connections || []).map((c) => [c, 15, false]),
   ];
-  let best = 0;
-  for (const [raw, bonus] of fields) {
-    if (!raw) continue;
-    const low = raw.toLowerCase();
-    if (low === q) return 1000 + bonus;
-    if (low.startsWith(q)) best = Math.max(best, 800 + bonus - low.length);
-    else if (low.includes(q)) best = Math.max(best, 520 + bonus - low.indexOf(q));
-    else if (qf.length >= 2 && foldFuzzy(low).includes(qf)) {
-      best = Math.max(best, 400 + bonus);
-    } else if (bonus >= 80 && tokens.length === 1) {
-      const sub = subsequenceMatch(low, tokens[0]);
-      if (sub) best = Math.max(best, sub.score + bonus);
+
+  // Exact/phrase single-field match scores highest
+  let total = 0;
+  for (const tok of tokens) {
+    const tf = foldFuzzy(tok);
+    let tokBest = 0;
+    for (const [raw, bonus, allowSub] of fields) {
+      if (!raw) continue;
+      const low = raw.toLowerCase();
+      if (low === tok) { tokBest = Math.max(tokBest, 1000 + bonus); break; }
+      if (low.startsWith(tok)) tokBest = Math.max(tokBest, 800 + bonus - low.length);
+      else if (low.includes(tok)) tokBest = Math.max(tokBest, 520 + bonus - low.indexOf(tok));
+      else if (tf.length >= 2 && foldFuzzy(low).includes(tf)) {
+        tokBest = Math.max(tokBest, 400 + bonus);
+      } else if (allowSub && tok.length >= 2) {
+        const sub = subsequenceMatch(low, tok);
+        if (sub) tokBest = Math.max(tokBest, sub.score + bonus);
+      }
     }
+    if (tokBest === 0) return 0; // Multi-token AND semantics (from storytold matcher.js)
+    total += tokBest;
   }
-  return best;
+
+  // Whole-phrase bonus
+  if (tokens.length > 1) {
+    const fullLow = `${char.display_name} ${(char.nicknames || []).join(" ")}`.toLowerCase();
+    if (fullLow.includes(q) || (qf.length >= 3 && foldFuzzy(fullLow).includes(qf))) total += 600;
+  }
+  return total;
+}
+
+function saveQuizMastery() {
+  try { localStorage.setItem("bk_quiz_mastery", JSON.stringify(quizMastery)); } catch { /* ignore */ }
 }
 
 function initQuiz(shuffle = false) {
-  const chars = [...(state.charactersData.characters || [])];
+  let chars = [...(state.charactersData.characters || [])];
+  if (quizOnlyUnmastered) {
+    chars = chars.filter((c) => !quizMastery[c.id]);
+  }
   // Prioritize characters with bespoke portraits first so quiz is immediately visual
   chars.sort((a, b) => (b.portrait_url ? 1 : 0) - (a.portrait_url ? 1 : 0) || (b.priority || 0) - (a.priority || 0));
   if (shuffle) {
@@ -392,28 +417,60 @@ function renderAtlasBody() {
 
   if (!q && atlasTab === "quiz") {
     atlasVisibleIds = [];
+    const totalChars = (state.charactersData.characters || []).length;
+    const masteredCount = (state.charactersData.characters || []).filter((c) => quizMastery[c.id]).length;
     if (!quizOrder.length) initQuiz(false);
+    if (!quizOrder.length) {
+      countEl.textContent = `${masteredCount}/${totalChars}`;
+      body.innerHTML = `
+        <div class="quiz-card">
+          <h3 class="char-name" style="margin:0;font-size:20px">&#10003; All ${totalChars} characters mastered!</h3>
+          <p style="margin:0;font-size:12.5px;color:var(--text-secondary)">Reset mastery or turn off the unmastered filter to practice again.</p>
+          <div class="quiz-actions">
+            <button type="button" class="btn-amber" data-quiz="filter">Show All Cards</button>
+            <button type="button" class="btn-ghost" data-quiz="reset">Reset Mastery</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
     const char = state.charMap.get(quizOrder[quizIdx]);
     if (!char) return;
     const circle = state.circleMap.get(char.circle) || { color: "#b09662", name: char.circle };
-    countEl.textContent = `${quizIdx + 1}/${quizOrder.length}`;
+    const isKnown = Boolean(quizMastery[char.id]);
+    countEl.textContent = `${masteredCount}/${totalChars}`;
+    const frontHtml = quizDir === 0
+      ? `<div class="quiz-portrait">${createAvatarMarkup(char, "card")}</div>
+         <p style="margin:0;font-size:12px;color:var(--text-muted)">Portrait → Recall full name &amp; nicknames.</p>`
+      : `<div style="padding:18px 14px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--bg-subtle);width:100%">
+           <div class="char-name" style="font-size:22px;margin:0">${escapeHtml(char.display_name)}</div>
+           <div class="nick-row" style="justify-content:center;margin-top:8px">${(char.nicknames || []).slice(0, 5).map((n) => `<span class="nick-pill">${escapeHtml(n)}</span>`).join("")}</div>
+         </div>
+         <p style="margin:0;font-size:12px;color:var(--text-muted)">Name → Recall face, circle &amp; memory hook.</p>`;
+    const backHtml = quizDir === 0
+      ? `<h3 class="char-name" style="margin:0;font-size:21px">${escapeHtml(char.display_name)}</h3>
+         <div class="nick-row" style="justify-content:center">${(char.nicknames || []).map((n) => `<span class="nick-pill">${escapeHtml(n)}</span>`).join("")}</div>
+         <p class="char-hook" style="text-align:left;max-width:100%">${escapeHtml(char.hook || "")}</p>`
+      : `<div class="quiz-portrait" style="width:min(190px,62%)">${createAvatarMarkup(char, "card")}</div>
+         <p class="char-hook" style="text-align:left;max-width:100%">${escapeHtml(char.hook || "")}</p>`;
     body.innerHTML = `
       <div class="quiz-card" style="--circle-color:${circle.color}">
         <div class="quiz-top">
           <span class="circle-badge">${escapeHtml(circle.name)}</span>
-          <span class="tabular">Card ${quizIdx + 1} of ${quizOrder.length}</span>
+          <span class="tabular">Card ${quizIdx + 1}/${quizOrder.length} · &#10003; ${masteredCount}/${totalChars}</span>
         </div>
-        <div class="quiz-portrait">${createAvatarMarkup(char, "card")}</div>
-        <p style="margin:0;font-size:12px;color:var(--text-muted)">Who is this? Recall full name &amp; nicknames before revealing.</p>
-        <div class="quiz-answer${quizRevealed ? "" : " is-hidden"}">
-          <h3 class="char-name" style="margin:0;font-size:21px">${escapeHtml(char.display_name)}</h3>
-          <div class="nick-row" style="justify-content:center">${(char.nicknames || []).map((n) => `<span class="nick-pill">${escapeHtml(n)}</span>`).join("")}</div>
-          <p class="char-hook" style="text-align:left;max-width:100%">${escapeHtml(char.hook || "")}</p>
-        </div>
+        ${frontHtml}
+        <div class="quiz-answer${quizRevealed ? "" : " is-hidden"}">${backHtml}</div>
         <div class="quiz-actions">
           <button type="button" class="btn-subtle" data-quiz="prev">Prev (k)</button>
-          <button type="button" class="btn-amber" data-quiz="toggle">${quizRevealed ? "Hide (h)" : "Reveal (l / Enter)"}</button>
+          <button type="button" class="btn-amber" data-quiz="toggle">${quizRevealed ? "Hide (h)" : "Reveal (l)"}</button>
           <button type="button" class="btn-subtle" data-quiz="next">Next (j)</button>
+        </div>
+        <div class="quiz-actions">
+          <button type="button" class="${isKnown ? "btn-amber" : "btn-subtle"}" data-quiz="known">${isKnown ? "&#10003; Mastered (1)" : "&#10003; Got it (1)"}</button>
+          <button type="button" class="btn-ghost" data-quiz="again">&#8635; Review (2)</button>
+          <button type="button" class="btn-ghost" data-quiz="dir">Swap (d)</button>
+          <button type="button" class="btn-ghost" data-quiz="filter">${quizOnlyUnmastered ? "All Cards" : "Unmastered Only"}</button>
           <button type="button" class="btn-ghost" data-quiz="shuffle">Shuffle (s)</button>
         </div>
       </div>
@@ -634,6 +691,19 @@ function bindScrubber() {
 
 function bindKeyboard() {
   document.addEventListener("keydown", (ev) => {
+    if (ev.isComposing) return;
+    // Universal Ctrl+K Atlas search (borrowed from storytold_learning_manual)
+    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === "k") {
+      ev.preventDefault();
+      openAtlas(true);
+      return;
+    }
+    // Alt+Shift+F Zen focus alias (borrowed from storytold_learning_manual)
+    if (ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && ev.key.toLowerCase() === "f") {
+      ev.preventDefault();
+      toggleZenMode();
+      return;
+    }
     const active = document.activeElement;
     const isTextInput =
       active &&
@@ -692,11 +762,14 @@ function bindKeyboard() {
 
     // Atlas navigation mode when drawer is open
     if (isAtlasOpen()) {
-      if (atlasTab === "quiz" && !$("atlas-search").value.trim()) {
+      if (atlasTab === "quiz" && !$("atlas-search").value.trim() && quizOrder.length) {
         if (ev.key === "j" || ev.key === "ArrowDown") { ev.preventDefault(); quizIdx = (quizIdx + 1) % quizOrder.length; quizRevealed = false; renderAtlasBody(); return; }
         if (ev.key === "k" || ev.key === "ArrowUp") { ev.preventDefault(); quizIdx = (quizIdx - 1 + quizOrder.length) % quizOrder.length; quizRevealed = false; renderAtlasBody(); return; }
         if (ev.key === "l" || ev.key === "Enter" || ev.key === "ArrowRight") { ev.preventDefault(); quizRevealed = true; renderAtlasBody(); return; }
         if (ev.key === "h" || ev.key === "ArrowLeft") { ev.preventDefault(); quizRevealed = false; renderAtlasBody(); return; }
+        if (ev.key === "1") { ev.preventDefault(); const cid = quizOrder[quizIdx]; quizMastery[cid] = 1; saveQuizMastery(); if (quizOnlyUnmastered) initQuiz(false); else { quizIdx = (quizIdx + 1) % quizOrder.length; quizRevealed = false; } renderAtlasBody(); return; }
+        if (ev.key === "2") { ev.preventDefault(); const cid = quizOrder[quizIdx]; delete quizMastery[cid]; saveQuizMastery(); quizRevealed = true; renderAtlasBody(); return; }
+        if (ev.key === "d") { ev.preventDefault(); quizDir = 1 - quizDir; quizRevealed = false; renderAtlasBody(); return; }
         if (ev.key === "s") { ev.preventDefault(); initQuiz(true); renderAtlasBody(); return; }
       }
       if (ev.key === "j" || ev.key === "ArrowDown") { ev.preventDefault(); moveAtlasSelection(1); return; }
@@ -925,9 +998,20 @@ function bindUI() {
     const qbtn = ev.target.closest("[data-quiz]");
     if (!qbtn) return;
     const act = qbtn.dataset.quiz;
-    if (act === "prev") { quizIdx = (quizIdx - 1 + quizOrder.length) % quizOrder.length; quizRevealed = false; }
-    else if (act === "next") { quizIdx = (quizIdx + 1) % quizOrder.length; quizRevealed = false; }
+    const curId = quizOrder[quizIdx];
+    if (act === "prev" && quizOrder.length) { quizIdx = (quizIdx - 1 + quizOrder.length) % quizOrder.length; quizRevealed = false; }
+    else if (act === "next" && quizOrder.length) { quizIdx = (quizIdx + 1) % quizOrder.length; quizRevealed = false; }
     else if (act === "toggle") { quizRevealed = !quizRevealed; }
+    else if (act === "known" && curId) {
+      quizMastery[curId] = 1;
+      saveQuizMastery();
+      if (quizOnlyUnmastered) initQuiz(false);
+      else if (quizOrder.length) { quizIdx = (quizIdx + 1) % quizOrder.length; quizRevealed = false; }
+    }
+    else if (act === "again" && curId) { delete quizMastery[curId]; saveQuizMastery(); quizRevealed = true; }
+    else if (act === "dir") { quizDir = 1 - quizDir; quizRevealed = false; }
+    else if (act === "filter") { quizOnlyUnmastered = !quizOnlyUnmastered; initQuiz(false); }
+    else if (act === "reset") { quizMastery = {}; saveQuizMastery(); quizOnlyUnmastered = false; initQuiz(false); }
     else if (act === "shuffle") { initQuiz(true); }
     renderAtlasBody();
   });
