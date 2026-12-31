@@ -677,6 +677,127 @@ function applyMapHighlight(hoverId) {
       txt.style.opacity = isFocus || isNbr || isStage || isPeek || totalNodes <= 10 ? "1" : "0";
     }
   });
+  resolveMapLabelCollisions(svg, branchTarget);
+}
+
+function resolveMapLabelCollisions(svg, focusId) {
+  svg.querySelectorAll(".label-leader").forEach((el) => el.remove());
+  const vb = svg.viewBox?.baseVal;
+  const W = vb && vb.width ? vb.width : 600;
+  const H = vb && vb.height ? vb.height : 468;
+  const CY = H / 2;
+
+  const items = [];
+  svg.querySelectorAll(".map-node").forEach((node) => {
+    const txt = node.querySelector("text");
+    if (!txt || txt.style.opacity === "0") return;
+    const bx = Number(txt.dataset.bx);
+    const by = Number(txt.dataset.by);
+    txt.setAttribute("x", bx.toFixed(1));
+    txt.setAttribute("y", by.toFixed(1));
+    let bb;
+    try {
+      bb = txt.getBBox();
+    } catch {
+      return;
+    }
+    if (!bb || !bb.width) return;
+    const anchor = txt.getAttribute("text-anchor") || "start";
+    const leftOff = anchor === "end" ? -bb.width : (anchor === "middle" ? -bb.width / 2 : 0);
+    items.push({
+      node,
+      txt,
+      id: node.dataset.mapNode,
+      nx: Number(node.dataset.nx),
+      ny: Number(node.dataset.ny),
+      bx,
+      by,
+      x: bx,
+      y: by,
+      w: bb.width + 6,
+      h: bb.height + 3,
+      leftOff,
+      topOff: bb.y - by,
+      fixed: node.dataset.mapNode === focusId,
+    });
+  });
+
+  const boundsOf = (it) => ({
+    l: it.x + it.leftOff - 3,
+    r: it.x + it.leftOff + it.w - 3,
+    t: it.y + it.topOff - 1.5,
+    b: it.y + it.topOff + it.h - 1.5,
+  });
+
+  // Sort left-to-right then run fast relaxation passes to eliminate every overlap cleanly
+  items.sort((a, b) => a.bx - b.bx || a.by - b.by);
+  for (let pass = 0; pass < 12; pass++) {
+    let moved = false;
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        const A = items[i];
+        const B = items[j];
+        const ba = boundsOf(A);
+        const bb = boundsOf(B);
+        const ox = Math.min(ba.r, bb.r) - Math.max(ba.l, bb.l);
+        const oy = Math.min(ba.b, bb.b) - Math.max(ba.t, bb.t);
+        if (ox <= 0 || oy <= 0) continue;
+        moved = true;
+
+        // Prefer vertical separation (keeping horizontal proximity to dot), pushing outward first
+        const aTop = A.ny < CY;
+        const bTop = B.ny < CY;
+        let dir = A.by <= B.by ? -1 : 1;
+        if (aTop && bTop) {
+          // On top arc, push higher-priority left/middle slightly upward when room allows
+          dir = A.ny < B.ny ? -1 : 1;
+        }
+        const push = oy + 1.5;
+        if (A.fixed && !B.fixed) {
+          B.y -= dir * push;
+        } else if (B.fixed && !A.fixed) {
+          A.y += dir * push;
+        } else {
+          A.y += dir * (push * 0.52);
+          B.y -= dir * (push * 0.52);
+        }
+        // Subtle horizontal spread only if vertically cramped near SVG top/bottom border
+        if (A.y < 14 || B.y < 14 || A.y > H - 10 || B.y > H - 10) {
+          const sx = Math.min(ox * 0.5 + 2, 14);
+          if (!A.fixed) A.x -= sx;
+          if (!B.fixed) B.x += sx;
+        }
+      }
+    }
+    // Clamp all labels comfortably inside viewBox bounds
+    for (const it of items) {
+      const b = boundsOf(it);
+      if (b.l < 4) it.x += 4 - b.l;
+      if (b.r > W - 4) it.x -= b.r - (W - 4);
+      if (b.t < 4) it.y += 4 - b.t;
+      if (b.b > H - 4) it.y -= b.b - (H - 4);
+    }
+    if (!moved) break;
+  }
+
+  const NS = "http://www.w3.org/2000/svg";
+  for (const it of items) {
+    it.txt.setAttribute("x", it.x.toFixed(1));
+    it.txt.setAttribute("y", it.y.toFixed(1));
+    const dist = Math.hypot(it.x - it.bx, it.y - it.by);
+    if (dist >= 7.5) {
+      const b = boundsOf(it);
+      const tx = Math.max(b.l + 2, Math.min(b.r - 2, it.nx));
+      const ty = Math.max(b.t + 2, Math.min(b.b - 2, it.ny));
+      const line = document.createElementNS(NS, "line");
+      line.setAttribute("class", "label-leader");
+      line.setAttribute("x1", it.nx.toFixed(1));
+      line.setAttribute("y1", it.ny.toFixed(1));
+      line.setAttribute("x2", tx.toFixed(1));
+      line.setAttribute("y2", ty.toFixed(1));
+      svg.insertBefore(line, svg.querySelector(".map-node"));
+    }
+  }
 }
 
 function renderRelationshipMap(body, countEl) {
@@ -817,11 +938,11 @@ function renderRelationshipMap(body, countEl) {
     const ly = p.y + Math.sin(p.ang) * (rad + (isHub ? 6 : 8)) + 3;
     const anchor = Math.cos(p.ang) >= 0.15 ? "start" : (Math.cos(p.ang) <= -0.15 ? "end" : "middle");
     return `
-      <g class="map-node${isHub ? " is-hub" : ""}" data-map-node="${escapeHtml(c.id)}" data-on-stage="${isStage ? "1" : "0"}">
+      <g class="map-node${isHub ? " is-hub" : ""}" data-map-node="${escapeHtml(c.id)}" data-on-stage="${isStage ? "1" : "0"}" data-nx="${p.x.toFixed(1)}" data-ny="${p.y.toFixed(1)}">
         <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${Math.max(14, rad + 6).toFixed(1)}" fill="transparent"/>
         ${isStage ? `<circle class="stage-ring" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(rad + 4).toFixed(1)}" fill="none" stroke="#f4d29b" stroke-width="1.4" stroke-dasharray="2.5 2"/>` : ""}
         <circle class="node-dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${rad.toFixed(1)}" fill="${cir.color}" stroke="#141210" stroke-width="${isHub ? 1.6 : 1.1}"/>
-        <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" fill="#e6dccb" font-size="${isHub ? 10.5 : 10}">${escapeHtml(labelText)}</text>
+        <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" data-bx="${lx.toFixed(1)}" data-by="${ly.toFixed(1)}" text-anchor="${anchor}" fill="#e6dccb" font-size="${isHub ? 10.5 : 10}">${escapeHtml(labelText)}</text>
       </g>
     `;
   }).join("");

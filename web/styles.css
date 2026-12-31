@@ -2445,7 +2445,17 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 .map-node text {
   pointer-events: none;
   user-select: none;
+  paint-order: stroke;
+  stroke: var(--bg-canvas);
+  stroke-width: 3.5px;
+  stroke-linejoin: round;
   transition: opacity 150ms ease, fill 140ms ease;
+}
+
+.label-leader {
+  stroke: color-mix(in srgb, var(--text-secondary) 42%, transparent);
+  stroke-width: 0.85;
+  pointer-events: none;
 }
 
 .map-node.is-dim {
