@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/karamazov"
+LOG_FILE="$STATE_DIR/server.log"
+
+resolve_default_port() {
+    if [[ -n "${KARAMAZOV_PORT:-}" ]]; then
+        printf '%s\n' "$KARAMAZOV_PORT"
+        return
+    fi
+    local cfg="$SCRIPT_DIR/data/config.json"
+    if [[ -f "$cfg" ]]; then
+        local from_cfg
+        from_cfg="$(python3 - "$cfg" <<'PY' 2>/dev/null || true
+import json, sys
+with open(sys.argv[1], "r", encoding="utf-8") as fh:
+    data = json.load(fh)
+port = data.get("port")
+if isinstance(port, int):
+    print(port)
+PY
+)"
+        if [[ -n "$from_cfg" ]]; then
+            printf '%s\n' "$from_cfg"
+            return
+        fi
+    fi
+    printf '8790\n'
+}
+
+usage() {
+    cat <<'EOF'
+Usage: karamazov [OPTIONS]
+
+Launch or control the Brothers Karamazov audiobook companion.
+
+Options:
+  --port PORT       Override loopback HTTP port (default: 8790)
+  --fg              Run server in foreground (debug/logs in terminal)
+  --no-open         Start server without opening the browser tab
+  --status          Show running server health JSON
+  --stop            Cleanly shut down server and managed mpv
+  --align [ARGS...] Run offline EPUB + dusky_granite aligner (passes remaining args)
+  -h, --help        Show this help message
+EOF
+}
+
+PORT="$(resolve_default_port)"
+HOST="${KARAMAZOV_HOST:-127.0.0.1}"
+MODE="start"
+FOREGROUND=0
+OPEN_BROWSER=1
+ALIGN_ARGS=()
+
+while (($# > 0)); do
+    case "$1" in
+        --port)
+            (($# >= 2)) || { echo "Error: --port requires a value" >&2; exit 2; }
+            PORT="$2"
+            shift 2
+            ;;
+        --fg)
+            FOREGROUND=1
+            shift
+            ;;
+        --no-open)
+            OPEN_BROWSER=0
+            shift
+            ;;
+        --stop)
+            MODE="stop"
+            shift
+            ;;
+        --status)
+            MODE="status"
+            shift
+            ;;
+        --align)
+            MODE="align"
+            shift
+            ALIGN_ARGS=("$@")
+            break
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+BASE_URL="http://${HOST}:${PORT}"
+
+is_healthy() {
+    curl -fsS --max-time 0.5 "${BASE_URL}/api/health" >/dev/null 2>&1
+}
+
+open_url() {
+    ((OPEN_BROWSER == 1)) || return 0
+    if command -v firefox >/dev/null 2>&1; then
+        nohup firefox "$BASE_URL" >/dev/null 2>&1 </dev/null 9>&- &
+        disown || true
+    elif command -v xdg-open >/dev/null 2>&1; then
+        nohup xdg-open "$BASE_URL" >/dev/null 2>&1 </dev/null 9>&- &
+        disown || true
+    else
+        echo "Open in browser: $BASE_URL"
+    fi
+}
+
+case "$MODE" in
+    align)
+        exec python3 "$SCRIPT_DIR/scripts/align_audiobook.py" "${ALIGN_ARGS[@]}"
+        ;;
+    status)
+        if health="$(curl -fsS --max-time 1.0 "${BASE_URL}/api/health" 2>/dev/null)"; then
+            printf 'Running at %s\n%s\n' "$BASE_URL" "$health"
+            exit 0
+        else
+            printf 'Not running on %s\n' "$BASE_URL"
+            exit 1
+        fi
+        ;;
+    stop)
+        health="$(curl -fsS --max-time 0.8 "${BASE_URL}/api/health" 2>/dev/null || true)"
+        if [[ -z "$health" ]]; then
+            echo "Not running on $BASE_URL"
+            exit 0
+        fi
+        srv_pid="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("pid",""))' "$health" 2>/dev/null || true)"
+        curl -fsS --max-time 2.0 -X POST "${BASE_URL}/api/shutdown" >/dev/null
+        for _ in {1..40}; do
+            if [[ -n "$srv_pid" ]]; then
+                if ! kill -0 "$srv_pid" 2>/dev/null; then
+                    echo "Stopped cleanly."
+                    exit 0
+                fi
+            elif ! is_healthy; then
+                echo "Stopped cleanly."
+                exit 0
+            fi
+            sleep 0.1
+        done
+        echo "Warning: server still exiting after shutdown request." >&2
+        exit 1
+        ;;
+    start)
+        mkdir -p "$STATE_DIR"
+        exec 9>"$STATE_DIR/start.lock"
+        flock -x 9
+
+        if is_healthy; then
+            echo "Already running at $BASE_URL"
+            open_url
+            exit 0
+        fi
+
+        if ((FOREGROUND == 1)); then
+            cd "$SCRIPT_DIR"
+            exec python3 -m app.server --host "$HOST" --port "$PORT"
+        fi
+
+        (
+            cd "$SCRIPT_DIR"
+            nohup python3 -m app.server --host "$HOST" --port "$PORT" >>"$LOG_FILE" 2>&1 </dev/null 9>&- &
+        )
+
+        for _ in {1..50}; do
+            if is_healthy; then
+                echo "Started at $BASE_URL (log: $LOG_FILE)"
+                open_url
+                exit 0
+            fi
+            sleep 0.1
+        done
+
+        echo "Failed to start companion server. Recent log ($LOG_FILE):" >&2
+        tail -n 25 "$LOG_FILE" >&2 || true
+        exit 1
+        ;;
+esac

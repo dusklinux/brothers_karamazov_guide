@@ -1,0 +1,11 @@
+{
+  "audiobook_m4b": null,
+  "epub_path": null,
+  "atlas_pdf": null,
+  "dusky_trigger": "dusky_trigger",
+  "mpv_bin": "mpv",
+  "ffprobe_bin": "ffprobe",
+  "host": "127.0.0.1",
+  "port": 8790,
+  "mpv_socket": null
+}

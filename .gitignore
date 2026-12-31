@@ -1,0 +1,25 @@
+# Copyrighted local book text, cover art, and generated per-machine timeline data
+web/cover.jpg
+data/config.json
+data/epub_cache.json
+data/timeline.db
+data/timeline.db-*
+data/timeline.sqlite
+data/timeline.sqlite-*
+data/timeline.json
+data/state.json
+data/state.sqlite
+data/state.sqlite-*
+data/anchors.json
+data/runtime/
+*.m4b
+*.epub
+*.pdf
+*.cue
+*.nfo
+
+# Python
+__pycache__/
+*.py[cod]
+*.log
+.venv/

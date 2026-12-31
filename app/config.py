@@ -1,0 +1,254 @@
+"""Runtime path discovery and configuration resolution for the companion app."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+lazy import argparse
+lazy import shutil
+
+
+@dataclass(frozen=True, slots=True)
+class AppConfig:
+    project_dir: Path
+    data_dir: Path
+    web_dir: Path
+    portraits_dir: Path
+    characters_json: Path
+    timeline_db: Path
+    state_db: Path
+    audiobook_m4b: Path | None
+    epub_path: Path | None
+    atlas_pdf: Path | None
+    dusky_trigger: str
+    mpv_bin: str
+    ffprobe_bin: str
+    host: str
+    port: int
+    mpv_socket: Path
+
+
+def _default_project_dir() -> Path:
+    return Path(__file__).resolve().parent.parent
+
+
+def _default_mpv_socket() -> Path:
+    xdg_runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if xdg_runtime:
+        runtime_path = Path(xdg_runtime)
+        if runtime_path.is_dir() and os.access(runtime_path, os.W_OK):
+            return runtime_path / "karamazov-mpv.sock"
+    return Path(f"/tmp/karamazov-mpv-{os.getuid()}.sock")
+
+
+def _candidate_asset_dirs(project_dir: Path) -> list[Path]:
+    """Build ordered, deduplicated search directories with zero hardcoded usernames."""
+    raw: list[Path] = [project_dir, project_dir.parent]
+    docs_dir = Path.home() / "Documents"
+    if docs_dir.is_dir():
+        raw.append(docs_dir)
+
+    roots_to_scan = [project_dir.parent]
+    if docs_dir.is_dir() and docs_dir != project_dir.parent:
+        roots_to_scan.append(docs_dir)
+
+    for root in roots_to_scan:
+        try:
+            for entry in sorted(root.iterdir()):
+                if not entry.is_dir() or entry == project_dir:
+                    continue
+                low = entry.name.lower()
+                if "karamazov" in low or "dostoyevsky" in low or "dostoevsky" in low:
+                    raw.append(entry)
+        except OSError:
+            continue
+
+    seen: set[Path] = set()
+    unique: list[Path] = []
+    for path in raw:
+        try:
+            resolved = path.resolve()
+        except OSError:
+            continue
+        if resolved not in seen and resolved.is_dir():
+            seen.add(resolved)
+            unique.append(resolved)
+    return unique
+
+
+def _discover_file(
+    dirs: list[Path],
+    suffix: str,
+    prefer_terms: tuple[str, ...] = (),
+) -> Path | None:
+    """Find the best matching file by extension across candidate directories."""
+    matches: list[Path] = []
+    for directory in dirs:
+        try:
+            for entry in sorted(directory.iterdir()):
+                if entry.is_file() and entry.suffix.lower() == suffix:
+                    matches.append(entry)
+        except OSError:
+            continue
+
+    if not matches:
+        return None
+    if not prefer_terms:
+        return matches[0]
+
+    def _score(path: Path) -> tuple[int, int]:
+        low = path.name.lower()
+        hits = sum(1 for term in prefer_terms if term in low)
+        return (hits, len(path.name))
+
+    return max(matches, key=_score)
+
+
+def _read_json_config(config_path: Path) -> dict[str, Any]:
+    if not config_path.is_file():
+        return {}
+    try:
+        with config_path.open("r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _resolve_path(
+    cli_val: str | None,
+    env_key: str,
+    cfg: dict[str, Any],
+    cfg_key: str,
+    fallback: Path | None,
+) -> Path | None:
+    for raw in (cli_val, os.environ.get(env_key), cfg.get(cfg_key)):
+        if raw:
+            return Path(str(raw)).expanduser().resolve()
+    return fallback
+
+
+def _resolve_str(
+    cli_val: str | None,
+    env_key: str,
+    cfg: dict[str, Any],
+    cfg_key: str,
+    default: str,
+) -> str:
+    for raw in (cli_val, os.environ.get(env_key), cfg.get(cfg_key)):
+        if raw is not None and str(raw).strip():
+            return str(raw).strip()
+    return default
+
+
+def _resolve_int(
+    cli_val: int | None,
+    env_key: str,
+    cfg: dict[str, Any],
+    cfg_key: str,
+    default: int,
+) -> int:
+    if cli_val is not None:
+        return int(cli_val)
+    env_raw = os.environ.get(env_key)
+    if env_raw and env_raw.strip():
+        return int(env_raw.strip())
+    cfg_raw = cfg.get(cfg_key)
+    if cfg_raw is not None:
+        return int(cfg_raw)
+    return default
+
+
+def load_config(
+    *,
+    project_dir: Path | None = None,
+    config_file: str | Path | None = None,
+    audiobook_m4b: str | None = None,
+    epub_path: str | None = None,
+    atlas_pdf: str | None = None,
+    host: str | None = None,
+    port: int | None = None,
+    mpv_socket: str | None = None,
+) -> AppConfig:
+    """Resolve configuration via precedence: CLI -> KARAMAZOV_* env -> config.json -> discovery."""
+    root = (project_dir or _default_project_dir()).resolve()
+    data_dir = root / "data"
+    web_dir = root / "web"
+    portraits_dir = web_dir / "portraits"
+
+    cfg_path_raw = config_file or os.environ.get("KARAMAZOV_CONFIG")
+    cfg_path = Path(cfg_path_raw).expanduser().resolve() if cfg_path_raw else data_dir / "config.json"
+    cfg = _read_json_config(cfg_path)
+
+    asset_dirs = _candidate_asset_dirs(root)
+
+    m4b = _resolve_path(
+        audiobook_m4b,
+        "KARAMAZOV_M4B",
+        cfg,
+        "audiobook_m4b",
+        _discover_file(asset_dirs, ".m4b", ("karamazov", "penguin")),
+    )
+    epub = _resolve_path(
+        epub_path,
+        "KARAMAZOV_EPUB",
+        cfg,
+        "epub_path",
+        _discover_file(asset_dirs, ".epub", ("karamazov", "mcduff", "penguin")),
+    )
+    pdf = _resolve_path(
+        atlas_pdf,
+        "KARAMAZOV_ATLAS_PDF",
+        cfg,
+        "atlas_pdf",
+        _discover_file(asset_dirs, ".pdf", ("atlas", "character", "karamazov")),
+    )
+    sock = _resolve_path(
+        mpv_socket,
+        "KARAMAZOV_MPV_SOCKET",
+        cfg,
+        "mpv_socket",
+        _default_mpv_socket(),
+    )
+    assert sock is not None
+
+    return AppConfig(
+        project_dir=root,
+        data_dir=data_dir,
+        web_dir=web_dir,
+        portraits_dir=portraits_dir,
+        characters_json=data_dir / "characters.json",
+        timeline_db=data_dir / "timeline.sqlite",
+        state_db=data_dir / "state.sqlite",
+        audiobook_m4b=m4b,
+        epub_path=epub,
+        atlas_pdf=pdf,
+        dusky_trigger=_resolve_str(None, "KARAMAZOV_DUSKY_TRIGGER", cfg, "dusky_trigger", "dusky_trigger"),
+        mpv_bin=_resolve_str(None, "KARAMAZOV_MPV_BIN", cfg, "mpv_bin", "mpv"),
+        ffprobe_bin=_resolve_str(None, "KARAMAZOV_FFPROBE_BIN", cfg, "ffprobe_bin", "ffprobe"),
+        host=_resolve_str(host, "KARAMAZOV_HOST", cfg, "host", "127.0.0.1"),
+        port=_resolve_int(port, "KARAMAZOV_PORT", cfg, "port", 8790),
+        mpv_socket=sock,
+    )
+
+
+def resolve_executable(name_or_path: str) -> str | None:
+    """Resolve an executable from PATH or explicit filesystem path."""
+    path = Path(name_or_path).expanduser()
+    if path.is_file() and os.access(path, os.X_OK):
+        return str(path.resolve())
+    return shutil.which(name_or_path)
+
+
+def add_common_cli_args(parser: argparse.ArgumentParser) -> None:
+    """Attach standard runtime override flags to a CLI parser."""
+    parser.add_argument("--config", default=None, help="Path to optional config.json")
+    parser.add_argument("--m4b", default=None, help="Path to audiobook .m4b file")
+    parser.add_argument("--epub", default=None, help="Path to matching David McDuff .epub file")
+    parser.add_argument("--host", default=None, help="Bind host (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=None, help="HTTP port (default: 8790)")
+    parser.add_argument("--mpv-socket", default=None, help="Dedicated mpv Unix IPC socket path")

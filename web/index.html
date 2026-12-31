@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>The Brothers Karamazov — Audiobook Companion</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23141210'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23d4a359' stroke-width='2'/%3E%3Ctext x='32' y='40' text-anchor='middle' font-family='Georgia,serif' font-size='26' fill='%23e9e1d6'%3EBK%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <img class="topbar-cover" src="/cover.jpg" alt="The Brothers Karamazov cover" width="34" height="34">
+        <div class="topbar-titles">
+          <div id="header-book" class="topbar-book">The Brothers Karamazov</div>
+          <div id="header-chapter" class="topbar-chapter">Loading audiobook…</div>
+        </div>
+        <span id="coverage-pill" class="coverage-pill hidden" title="Alignment coverage status"></span>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btn-peek" class="tool-btn" type="button" title="Toggle spoken line peek (t)">
+          <span class="btn-label">Line Peek</span>
+          <kbd>t</kbd>
+        </button>
+        <button id="btn-atlas" class="tool-btn" type="button" title="Open Character Atlas &amp; Name Decoder (/ or a)">
+          <span class="btn-label">Atlas</span>
+          <kbd>/</kbd>
+        </button>
+        <button id="btn-shortcuts" class="tool-btn icon-only" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
+          <kbd>?</kbd>
+        </button>
+        <div class="quit-wrap">
+          <button id="btn-quit" class="tool-btn quit-btn" type="button" title="Stop mpv and shut down server">Quit</button>
+          <div id="quit-popover" class="popover quit-popover hidden" role="dialog" aria-label="Confirm shutdown">
+            <p class="popover-title">Stop playback &amp; quit?</p>
+            <p class="popover-desc">Saves your resume position, stops background <code>mpv</code>, and exits the local server.</p>
+            <div class="popover-actions">
+              <button id="btn-quit-cancel" class="btn-ghost" type="button">Cancel</button>
+              <button id="btn-quit-confirm" class="btn-danger" type="button">Stop &amp; Quit</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Reactive Character Stage -->
+    <main class="main-area">
+      <div class="stage-wrap">
+        <div id="stage-status-bar" class="stage-meta-row hidden">
+          <span id="stage-mode-badge" class="mode-badge">In Scene</span>
+          <span id="stage-hint" class="stage-hint">Press <kbd>1</kbd>–<kbd>9</kbd> to inspect a character</span>
+        </div>
+
+        <!-- Tier 1: Active Speaking / In-Scene Cards -->
+        <section id="stage-grid" class="stage-grid" data-count="0" aria-live="polite" aria-label="Active characters in scene"></section>
+
+        <!-- Tier 2: Mentioned Characters Strip -->
+        <section id="mentioned-section" class="mentioned-section hidden" aria-label="Mentioned characters">
+          <div class="mentioned-header">
+            <span class="mentioned-label">Mentioned</span>
+            <span class="mentioned-sub">Talked about in this passage — click or press number key for full card</span>
+          </div>
+          <div id="mentioned-strip" class="mentioned-strip"></div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Optional Playhead-Capped Line Peek Bar (off by default, toggle with 't') -->
+    <section id="peek-bar" class="peek-bar hidden" aria-label="Recent spoken lines">
+      <div class="peek-inner">
+        <div class="peek-badge" title="Strictly capped at current playhead — zero future text">
+          <span>Spoken</span>
+          <span class="peek-cap">playhead-capped</span>
+          <button id="btn-peek-mode" class="peek-mode-btn" type="button" title="Switch between 2 lines and full recent paragraph (p)">2 lines <kbd>p</kbd></button>
+        </div>
+        <div id="peek-content" class="peek-content">
+          <span class="peek-empty">Waiting for aligned passage…</span>
+        </div>
+        <button id="btn-peek-close" class="icon-close" type="button" aria-label="Close line peek" title="Hide line peek (t)">&times;</button>
+      </div>
+    </section>
+
+    <!-- Fixed Bottom Transport Dock -->
+    <footer class="transport-dock">
+      <!-- Scrubber Track with Chapter Ticks & High-Water Pin -->
+      <div class="scrubber-row">
+        <span id="time-elapsed" class="clock tabular">00:00:00</span>
+
+        <div id="scrubber" class="scrubber" role="slider" tabindex="0" aria-label="Audiobook timeline" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="scrubber-rail">
+            <div id="scrubber-coverage" class="scrubber-coverage"></div>
+            <div id="scrubber-fill" class="scrubber-fill"></div>
+            <div id="scrubber-ticks" class="scrubber-ticks"></div>
+            <div id="scrubber-highwater" class="scrubber-highwater" title="Furthest listened mark"></div>
+            <div id="scrubber-ab" class="scrubber-ab hidden"></div>
+            <div id="scrubber-thumb" class="scrubber-thumb"></div>
+          </div>
+          <div id="scrubber-tooltip" class="scrubber-tooltip hidden"></div>
+        </div>
+
+        <span id="time-remaining" class="clock clock-muted tabular">-00:00:00</span>
+        <span class="clock-sep">/</span>
+        <span id="time-total" class="clock clock-muted tabular">00:00:00</span>
+      </div>
+
+      <!-- Controls Row -->
+      <div class="controls-row">
+        <div class="controls-left">
+          <div class="chapter-picker-wrap">
+            <button id="btn-chapters" class="ctrl-btn chapter-btn" type="button" title="Browse chapters (c)">
+              <span class="chapter-btn-icon" aria-hidden="true">&#9776;</span>
+              <span id="btn-chapters-label" class="chapter-btn-text">Chapters</span>
+              <kbd>c</kbd>
+            </button>
+
+            <div id="chapter-popover" class="popover chapter-popover hidden" role="dialog" aria-label="Chapter navigation">
+              <div class="chapter-popover-head">
+                <div>
+                  <h2 class="popover-title">Chapters</h2>
+                  <p class="popover-sub">Future titles stay masked until reached</p>
+                </div>
+                <button id="btn-hw-reset" class="btn-subtle" type="button" title="Lock chapter titles beyond your current playback time">
+                  Reset lock to now
+                </button>
+              </div>
+              <div id="chapter-list" class="chapter-list"></div>
+            </div>
+          </div>
+
+          <button id="btn-prev-ch" class="ctrl-btn" type="button" title="Previous chapter (J / PageDown)" aria-label="Previous chapter">&#9198;</button>
+          <button id="btn-next-ch" class="ctrl-btn" type="button" title="Next chapter (K / PageUp)" aria-label="Next chapter">&#9197;</button>
+        </div>
+
+        <div class="controls-center">
+          <button id="btn-back-30" class="ctrl-btn seek-btn" type="button" title="Back 30 seconds (H / Shift+Left)">-30s</button>
+          <button id="btn-back-5" class="ctrl-btn seek-btn" type="button" title="Back 5 seconds (h / Left)">-5s</button>
+          <button id="btn-play" class="play-btn" type="button" title="Play / Pause (Space)" aria-label="Play or pause">
+            <span id="play-icon">&#9654;</span>
+          </button>
+          <button id="btn-fwd-5" class="ctrl-btn seek-btn" type="button" title="Forward 5 seconds (l / Right)">+5s</button>
+          <button id="btn-fwd-30" class="ctrl-btn seek-btn" type="button" title="Forward 30 seconds (L / Shift+Right)">+30s</button>
+        </div>
+
+        <div class="controls-right">
+          <button id="btn-loop" class="ctrl-btn small-toggle" type="button" title="Toggle file loop (r)">Loop</button>
+          <button id="btn-ab-loop" class="ctrl-btn small-toggle" type="button" title="Set or clear A-B loop (b)">A-B</button>
+
+          <label class="speed-wrap" title="Playback speed ([ / ] / =)">
+            <select id="speed-select" class="speed-select" aria-label="Playback speed">
+              <option value="0.75">0.75×</option>
+              <option value="0.85">0.85×</option>
+              <option value="0.9">0.9×</option>
+              <option value="1">1.0×</option>
+              <option value="1.1">1.1×</option>
+              <option value="1.2">1.2×</option>
+              <option value="1.25">1.25×</option>
+              <option value="1.35">1.35×</option>
+              <option value="1.5">1.5×</option>
+              <option value="1.75">1.75×</option>
+              <option value="2">2.0×</option>
+            </select>
+          </label>
+
+          <div class="volume-wrap">
+            <button id="btn-mute" class="ctrl-btn mute-btn" type="button" title="Mute / Unmute (m)" aria-label="Toggle mute">Vol</button>
+            <input id="volume-slider" class="volume-slider" type="range" min="0" max="150" step="1" value="100" aria-label="Volume">
+            <span id="volume-val" class="volume-val tabular">100%</span>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Slide-Over Character Atlas & Name Decoder Drawer -->
+  <div id="atlas-backdrop" class="drawer-backdrop hidden"></div>
+  <aside id="atlas-drawer" class="atlas-drawer hidden" role="dialog" aria-label="Character Atlas and Name Decoder">
+    <div class="atlas-header">
+      <div>
+        <h2 class="atlas-title">Character Atlas &amp; Name Decoder</h2>
+        <p class="atlas-subtitle">100% Spoiler-Free · 44 Characters · McDuff &amp; Garnett Variants</p>
+      </div>
+      <button id="btn-atlas-close" class="icon-close" type="button" aria-label="Close Atlas" title="Close (Esc)">&times;</button>
+    </div>
+
+    <div class="atlas-search-wrap">
+      <input
+        id="atlas-search"
+        class="atlas-search"
+        type="search"
+        placeholder="Search any name, patronymic, diminutive, or typo (e.g. mitenka, katya, musova, elder)…"
+        autocomplete="off"
+        spellcheck="false"
+      >
+      <span id="atlas-match-count" class="atlas-match-count tabular"></span>
+    </div>
+
+    <nav id="atlas-tabs" class="atlas-tabs" aria-label="Atlas filters"></nav>
+
+    <div id="atlas-body" class="atlas-body"></div>
+
+    <div class="atlas-footer">
+      <span><kbd>j</kbd>/<kbd>k</kbd> move</span>
+      <span><kbd>Enter</kbd> inspect</span>
+      <span><kbd>/</kbd> search</span>
+      <span><kbd>Esc</kbd> close</span>
+    </div>
+  </aside>
+
+  <!-- Centered Character Detail & Look-Alike Inspection Modal -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Character inspection">
+    <div id="modal-dialog" class="modal-dialog">
+      <button id="btn-modal-close" class="icon-close modal-close" type="button" aria-label="Close modal" title="Close (Esc)">&times;</button>
+      <div id="modal-content"></div>
+    </div>
+  </div>
+
+  <!-- Keyboard Shortcuts Legend Modal -->
+  <div id="shortcuts-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
+    <div class="modal-dialog shortcuts-dialog">
+      <button id="btn-shortcuts-close" class="icon-close modal-close" type="button" aria-label="Close shortcuts">&times;</button>
+      <h2 class="modal-heading">Keyboard Shortcuts (Vim &amp; mpv)</h2>
+      <p class="modal-sub">All playback keys yield automatically while typing in the Atlas search box.</p>
+      <div class="shortcuts-grid">
+        <div class="shortcut-group">
+          <h3>Playback &amp; Seeking</h3>
+          <div class="shortcut-row"><span class="keys"><kbd>Space</kbd></span><span>Play / Pause</span></div>
+          <div class="shortcut-row"><span class="keys"><kbd>h</kbd> <kbd>&larr;</kbd> / <kbd>l</kbd> <kbd>&rarr;</kbd></span><span>Seek -5s / +5s</span></div>
+          <div class="shortcut-row"><span class="keys"><kbd>H</kbd> <kbd>Shift+&larr;</kbd> / <kbd>L</kbd> <kbd>Shift+&rarr;</kbd></span><span>Seek -30s / +30s</span></div>
+          <div class="shortcut-row"><span class="keys"><kbd>J</kbd> <kbd>PgDn</kbd> / <kbd>K</kbd> <kbd>PgUp</kbd></span><span>Previous / Next chapter</span></div>
+          <div class="shortcut-row"><span class="keys"><kbd>g</kbd><kbd>g</kbd> / <kbd>G</kbd></span><span>Chapter start / end</span></div>
+          <div class="shortcut-row"><span class="keys"><kbd>r</kbd> / <kbd>b</kbd></span><span>File loop / A-B loop</span></div>
+        </div>
+        <div class="shortcut-group">
+          <h3>Audio &amp; Speed</h3>
+          <div class="shortcut-row"><span class="keys"><kbd>j</kbd> <kbd>&darr;</kbd> / <kbd>k</kbd> <kbd>&uarr;</kbd></span><span>Volume -5 / +5 (or Atlas nav)</span></div>
+          <div class="shortcut-row"><span class="keys"><kbd>m</kbd></span><span>Toggle mute</span></div>
+          <div class="shortcut-row"><span class="keys"><kbd>[</kbd> / <kbd>]</kbd> / <kbd>=</kbd></span><span>Speed -0.1× / +0.1× / 1.0×</span></div>
+        </div>
+        <div class="shortcut-group">
+          <h3>Characters &amp; Reference</h3>
+          <div class="shortcut-row"><span class="keys"><kbd>/</kbd> or <kbd>a</kbd></span><span>Open &amp; search Character Atlas</span></div>
+          <div class="shortcut-row"><span class="keys"><kbd>1</kbd>–<kbd>9</kbd></span><span>Inspect visible stage / mentioned card</span></div>
+          <div class="shortcut-row"><span class="keys"><kbd>t</kbd> / <kbd>p</kbd></span><span>Toggle spoken text / Paragraph size</span></div>
+          <div class="shortcut-row"><span class="keys"><kbd>c</kbd></span><span>Toggle spoiler-masked Chapters</span></div>
+          <div class="shortcut-row"><span class="keys"><kbd>?</kbd> / <kbd>Esc</kbd></span><span>Shortcuts legend / Close overlay</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tactile Action Toast -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Clean Shutdown / Disconnected Banner -->
+  <div id="shutdown-overlay" class="shutdown-overlay hidden" role="alert">
+    <div class="shutdown-card">
+      <img src="/cover.jpg" alt="" class="shutdown-cover" width="76" height="76">
+      <h2>Playback Stopped</h2>
+      <p>Your listening position has been saved and background <code>mpv</code> has exited cleanly. It is safe to close this tab.</p>
+      <p class="shutdown-cmd">Restart anytime with <code>karamazov</code></p>
+    </div>
+  </div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
