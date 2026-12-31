@@ -52,6 +52,7 @@ let mapHoverId = null;
 let mapKindFilter = "all";
 let mapCircleFilter = "all";
 let mapScopeScene = false;
+let openMapDropdown = null;
 let isDraggingScrubber = false;
 let isDraggingVol = false;
 let volTimer = null;
@@ -827,21 +828,55 @@ function renderRelationshipMap(body, countEl) {
   }).join("");
 
   const kinds = ["all", "family", "romance", "rivalry", "mentor", "friendship", "service", "social"];
+  const activeCircleObj = circles.find((cir) => cir.id === mapCircleFilter);
+  const circleBtnLabel = activeCircleObj
+    ? `<span class="cir-dot" style="background:${activeCircleObj.color}"></span>${escapeHtml(activeCircleObj.short)}`
+    : "Circle: All";
+  const activeKindStyle = KIND_STYLE[mapKindFilter];
+  const typeBtnLabel = activeKindStyle
+    ? `<span class="edge-swatch" style="border-top:2px ${activeKindStyle.dash ? "dashed" : "solid"} ${activeKindStyle.color}"></span>${activeKindStyle.label}`
+    : "Type: All";
+
+  const circleMenuHtml = `
+    <div class="themed-dd${openMapDropdown === "circle" ? " is-open" : ""}" data-dd="circle">
+      <button type="button" class="themed-dd-btn" data-dd-toggle="circle"${mapScopeScene ? " disabled" : ""}>
+        <span class="dd-btn-label">${circleBtnLabel}</span>
+        <span class="dd-caret" aria-hidden="true">&#9662;</span>
+      </button>
+      ${openMapDropdown === "circle" ? `
+        <div class="themed-dd-menu" role="listbox">
+          <button type="button" class="themed-dd-item${mapCircleFilter === "all" ? " is-selected" : ""}" data-dd-pick="circle" data-dd-val="all">All Circles</button>
+          ${circles.map((cir) => `<button type="button" class="themed-dd-item${mapCircleFilter === cir.id ? " is-selected" : ""}" data-dd-pick="circle" data-dd-val="${escapeHtml(cir.id)}"><span class="cir-dot" style="background:${cir.color}"></span>${escapeHtml(cir.short)}</button>`).join("")}
+        </div>
+      ` : ""}
+    </div>
+  `;
+
+  const typeMenuHtml = `
+    <div class="themed-dd${openMapDropdown === "kind" ? " is-open" : ""}" data-dd="kind">
+      <button type="button" class="themed-dd-btn" data-dd-toggle="kind">
+        <span class="dd-btn-label">${typeBtnLabel}</span>
+        <span class="dd-caret" aria-hidden="true">&#9662;</span>
+      </button>
+      ${openMapDropdown === "kind" ? `
+        <div class="themed-dd-menu" role="listbox">
+          ${kinds.map((k) => {
+            const st = KIND_STYLE[k];
+            const sw = st ? `<span class="edge-swatch" style="border-top:2px ${st.dash ? "dashed" : "solid"} ${st.color}"></span>` : "";
+            const lbl = k === "all" ? "All Types" : st.label;
+            return `<button type="button" class="themed-dd-item${mapKindFilter === k ? " is-selected" : ""}" data-dd-pick="kind" data-dd-val="${k}">${sw}${lbl}</button>`;
+          }).join("")}
+        </div>
+      ` : ""}
+    </div>
+  `;
 
   body.innerHTML = `
     <div class="map-toolbar">
       <button type="button" class="map-chip${!mapScopeScene ? " is-active" : ""}" data-map-scope="all">All</button>
       <button type="button" class="map-chip${mapScopeScene ? " is-active" : ""}" data-map-scope="scene"${sceneSet.size ? "" : " disabled"}>Scene (${sceneSet.size})</button>
-      <select class="map-select" data-map-select="circle" aria-label="Filter by circle"${mapScopeScene ? " disabled" : ""}>
-        <option value="all"${mapCircleFilter === "all" ? " selected" : ""}>Circle: All</option>
-        ${circles.map((cir) => `<option value="${escapeHtml(cir.id)}"${mapCircleFilter === cir.id ? " selected" : ""}>${escapeHtml(cir.short)}</option>`).join("")}
-      </select>
-      <select class="map-select" data-map-select="kind" aria-label="Filter by relationship type">
-        ${kinds.map((k) => {
-          const lbl = k === "all" ? "Type: All" : (KIND_STYLE[k]?.label || k);
-          return `<option value="${k}"${mapKindFilter === k ? " selected" : ""}>${lbl}</option>`;
-        }).join("")}
-      </select>
+      ${circleMenuHtml}
+      ${typeMenuHtml}
       <span class="map-count-pill tabular">${visibleRels.length} links</span>
       ${mapLocked ? `<button type="button" class="map-unlock-btn" data-map-unlock="1" title="Release lock (u)">Unlock</button>` : ""}
     </div>
@@ -1052,6 +1087,7 @@ function openAtlas(focusSearch = true) {
 
 function closeAtlas() {
   mapHoverId = null;
+  openMapDropdown = null;
   $("atlas-drawer").classList.remove("is-map-mode");
   $("atlas-backdrop").classList.add("hidden");
   $("atlas-drawer").classList.add("hidden");
@@ -1531,14 +1567,6 @@ function bindUI() {
     atlasSelectedIdx = 0;
     renderAtlasBody();
   });
-  $("atlas-body").addEventListener("change", (ev) => {
-    const sel = ev.target.closest("[data-map-select]");
-    if (!sel) return;
-    if (sel.dataset.mapSelect === "circle") mapCircleFilter = sel.value;
-    else if (sel.dataset.mapSelect === "kind") mapKindFilter = sel.value;
-    sel.blur();
-    renderAtlasBody();
-  });
   $("atlas-body").addEventListener("pointerover", (ev) => {
     const q = $("atlas-search").value.trim();
     if (atlasTab === "map" && !q) {
@@ -1598,6 +1626,27 @@ function bindUI() {
     }
   });
   $("atlas-body").addEventListener("click", (ev) => {
+    const ddToggle = ev.target.closest("[data-dd-toggle]");
+    if (ddToggle) {
+      ev.stopPropagation();
+      const name = ddToggle.dataset.ddToggle;
+      openMapDropdown = openMapDropdown === name ? null : name;
+      renderAtlasBody();
+      return;
+    }
+    const ddPick = ev.target.closest("[data-dd-pick]");
+    if (ddPick) {
+      ev.stopPropagation();
+      if (ddPick.dataset.ddPick === "circle") mapCircleFilter = ddPick.dataset.ddVal;
+      else if (ddPick.dataset.ddPick === "kind") mapKindFilter = ddPick.dataset.ddVal;
+      openMapDropdown = null;
+      renderAtlasBody();
+      return;
+    }
+    if (openMapDropdown && !ev.target.closest(".themed-dd")) {
+      openMapDropdown = null;
+      renderAtlasBody();
+    }
     if (ev.target.closest("[data-map-unlock]")) {
       mapLocked = false;
       mapHoverId = null;
@@ -1660,6 +1709,7 @@ function bindUI() {
     atlasTab = tab.dataset.atlasTab;
     atlasSelectedIdx = 0;
     mapHoverId = null;
+    openMapDropdown = null;
     renderAtlasTabs();
     renderAtlasBody();
   });

@@ -2957,3 +2957,129 @@ select option:focus {
     font-size: 11px;
   }
 }
+
+/* ==========================================================================
+   Compact Single-Row Atlas Top Bar & Theme-Synced Custom Dropdown Menus
+   ========================================================================== */
+
+.atlas-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px 6px;
+  border-bottom: 1px solid var(--border-soft);
+  flex-shrink: 0;
+}
+
+.atlas-top-row .atlas-tabs {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border-bottom: none;
+}
+
+.atlas-drawer.is-map-mode .atlas-top-row {
+  padding: 7px 12px;
+}
+
+.atlas-drawer.is-map-mode .atlas-top-row .atlas-tabs {
+  padding: 0;
+}
+
+/* Custom themed dropdowns (replaces Firefox native OS blue popup) */
+.themed-dd {
+  position: relative;
+  display: inline-flex;
+}
+
+.themed-dd-btn {
+  height: 26px;
+  padding: 0 8px 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.themed-dd-btn:hover:not(:disabled),
+.themed-dd.is-open .themed-dd-btn {
+  border-color: var(--accent-amber);
+  background: var(--bg-elevated);
+}
+
+.themed-dd-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.dd-btn-label {
+  display: inline-flex;
+  align-items: center;
+}
+
+.dd-caret {
+  font-size: 9px;
+  color: var(--text-muted);
+  transition: transform 140ms ease, color 140ms ease;
+}
+
+.themed-dd.is-open .dd-caret {
+  transform: rotate(180deg);
+  color: var(--accent-amber);
+}
+
+.themed-dd-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 148px;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  z-index: 120;
+}
+
+.themed-dd-item {
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.themed-dd-item:hover {
+  background: color-mix(in srgb, var(--accent-amber) 18%, var(--bg-card));
+  color: var(--text-primary);
+}
+
+.themed-dd-item.is-selected {
+  background: var(--accent-amber-soft);
+  color: var(--accent-amber);
+  font-weight: 600;
+}
+
+.themed-dd-item .cir-dot,
+.themed-dd-item .edge-swatch {
+  margin-right: 0;
+}
