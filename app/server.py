@@ -477,7 +477,8 @@ class CompanionServer:
                 limit = max(1, min(12, int(raw_limit)))
             except ValueError:
                 limit = 2
-            payload = self.timeline.peek_at(self.mpv.position, limit=limit)
+            lead_sec = max(1.2, min(2.5, 1.5 * self.mpv.speed))
+            payload = self.timeline.peek_at(self.mpv.position, limit=limit, lead_sec=lead_sec)
             await self._send_json(writer, 200, payload, head_only=(method == "HEAD"))
             return
 

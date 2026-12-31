@@ -31,7 +31,11 @@ import {
 
 let visibleOrder = [];
 let toastTimer = null;
-let peekPollTimer = null;
+let peekInFlight = false;
+let peekPendingRefresh = false;
+let peekLeadSec = 1.5;
+let peekLatestStart = null;
+let peekNextStart = null;
 let lastPausedState = true;
 let lastGTap = 0;
 let atlasTab = "all";
@@ -237,16 +241,42 @@ function toggleChapterPopover() {
 function schedulePeekRefresh() {
   if (!state.prefs.peek_enabled) return;
   clearTimeout(peekRefreshTimer);
-  peekRefreshTimer = window.setTimeout(refreshPeek, 180);
+  peekRefreshTimer = window.setTimeout(refreshPeek, 60);
 }
 
 async function refreshPeek() {
   if (!state.prefs.peek_enabled) return;
+  if (peekInFlight) {
+    peekPendingRefresh = true;
+    return;
+  }
+  peekInFlight = true;
   try {
     const data = await fetchPeek(state.prefs.peek_paragraph_mode ? 8 : 2);
+    if (typeof data?.lead_sec === "number") peekLeadSec = data.lead_sec;
+    peekNextStart = typeof data?.next_start_sec === "number" ? data.next_start_sec : null;
+    const sents = (data && data.sentences) || [];
+    peekLatestStart = sents.length ? Number(sents[sents.length - 1].start_sec) : null;
     renderPeek(data);
   } catch {
     /* ignore transient */
+  } finally {
+    peekInFlight = false;
+    if (peekPendingRefresh) {
+      peekPendingRefresh = false;
+      refreshPeek();
+    }
+  }
+}
+
+function maybeSyncPeekOnTick(pos) {
+  if (!state.prefs.peek_enabled) return;
+  const eff = Number(pos) + peekLeadSec;
+  if (
+    (peekNextStart !== null && eff >= peekNextStart) ||
+    (peekLatestStart !== null && eff < peekLatestStart)
+  ) {
+    refreshPeek();
   }
 }
 
@@ -260,12 +290,10 @@ function applyPeekVisibility() {
   if (modeBtn) {
     modeBtn.innerHTML = para ? `Paragraph <kbd>p</kbd>` : `2 lines <kbd>p</kbd>`;
   }
-  clearInterval(peekPollTimer);
+  peekLatestStart = null;
+  peekNextStart = null;
   if (on) {
     refreshPeek();
-    peekPollTimer = window.setInterval(() => {
-      if (!state.player.paused) refreshPeek();
-    }, 1500);
   }
 }
 
@@ -1233,8 +1261,9 @@ async function init() {
         const wasPaused = lastPausedState;
         lastPausedState = Boolean(p.paused);
         updateTransport(p);
-        if (wasPaused && !lastPausedState && state.prefs.peek_enabled) {
-          refreshPeek();
+        if (state.prefs.peek_enabled) {
+          if (wasPaused && !lastPausedState) refreshPeek();
+          else maybeSyncPeekOnTick(p.position);
         }
       },
       onScene: (scene) => {

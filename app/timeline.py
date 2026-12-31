@@ -649,14 +649,24 @@ class TimelineStore:
             "coverage_end_sec": cov_end,
         }
 
-    def peek_at(self, pos_sec: float, *, limit: int = 2) -> dict[str, Any]:
-        """Return last N spoken sentences strictly capped at start_sec <= pos_sec."""
+    def peek_at(
+        self,
+        pos_sec: float,
+        *,
+        limit: int = 2,
+        lead_sec: float = 0.0,
+    ) -> dict[str, Any]:
+        """Return last N spoken sentences capped at pos_sec + lead_sec, plus next boundary timestamp."""
         safe_limit = max(1, min(12, int(limit)))
+        safe_lead = max(0.0, min(5.0, float(lead_sec)))
+        effective_pos = pos_sec + safe_lead
         cov_end = float(self._coverage.get("coverage_end_sec") or 0.0)
         if not self._coverage.get("aligned") or self._conn is None or pos_sec > cov_end + 15.0:
             return {
                 "aligned": False,
                 "pos_sec": round(pos_sec, 3),
+                "lead_sec": round(safe_lead, 3),
+                "next_start_sec": None,
                 "sentences": [],
             }
 
@@ -669,20 +679,32 @@ class TimelineStore:
                 ORDER BY start_sec DESC, sent_id DESC
                 LIMIT ?
                 """,
-                (pos_sec, safe_limit),
+                (effective_pos, safe_limit),
             ).fetchall()
+            next_row = self._conn.execute(
+                """
+                SELECT start_sec
+                FROM sentences
+                WHERE start_sec > ?
+                ORDER BY start_sec ASC
+                LIMIT 1
+                """,
+                (effective_pos,),
+            ).fetchone()
         except sqlite3.Error as exc:
             log.warning("sentences peek query failed: %s", exc)
             return {
                 "aligned": False,
                 "pos_sec": round(pos_sec, 3),
+                "lead_sec": round(safe_lead, 3),
+                "next_start_sec": None,
                 "sentences": [],
             }
 
         sentences: list[dict[str, Any]] = []
         for row in reversed(rows):
             s_start = float(row[1])
-            if s_start > pos_sec:
+            if s_start > effective_pos:
                 continue
             text = str(row[3] or "")
             raw_spans = row[4]
@@ -724,6 +746,8 @@ class TimelineStore:
         return {
             "aligned": True,
             "pos_sec": round(pos_sec, 3),
+            "lead_sec": round(safe_lead, 3),
+            "next_start_sec": round(float(next_row[0]), 3) if next_row is not None else None,
             "sentences": sentences,
         }
 
