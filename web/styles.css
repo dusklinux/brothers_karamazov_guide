@@ -2684,26 +2684,28 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 
 .map-legend {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  gap: 4px 5px;
-  padding: 5px 6px 3px;
+  gap: 2px;
+  padding: 4px 4px 2px;
   border-top: 1px solid color-mix(in srgb, var(--border-hairline) 70%, transparent);
-  font-size: 10px;
+  font-size: 9.8px;
   color: var(--text-muted);
+  overflow-x: auto;
 }
 
 .legend-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 7px;
+  gap: 3px;
+  padding: 2px 5px;
   border-radius: 999px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--lg-c, var(--text-muted));
-  font-size: 10px;
+  font-size: 9.8px;
+  white-space: nowrap;
   cursor: pointer;
   transition: opacity 130ms ease, background 130ms ease, border-color 130ms ease;
 }
@@ -2735,17 +2737,17 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 }
 
 .lg-solid {
-  width: 14px;
+  width: 11px;
   border-top: 2px solid var(--rel-family);
 }
 
 .lg-dash {
-  width: 14px;
+  width: 11px;
   border-top: 2px dashed var(--rel-rivalry);
 }
 
 .lg-dot {
-  width: 14px;
+  width: 11px;
   border-top: 2px dotted var(--rel-service);
 }
 
