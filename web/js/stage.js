@@ -437,6 +437,34 @@ export function renderLookalikeModal(groupId) {
   return true;
 }
 
+const peekNodeCache = new Map();
+
+function buildPeekNode(s) {
+  const p = document.createElement("div");
+  p.className = "peek-sent";
+  const text = s.text || "";
+  const spans = [...(s.spans || [])].sort((a, b) => a.start - b.start);
+  let cursor = 0;
+  for (const sp of spans) {
+    if (sp.start < cursor || sp.end > text.length) continue;
+    if (sp.start > cursor) {
+      p.appendChild(document.createTextNode(text.slice(cursor, sp.start)));
+    }
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "peek-mention";
+    btn.dataset.openChar = sp.char_id;
+    btn.title = state.charMap.get(sp.char_id)?.short_name || sp.char_id;
+    btn.textContent = text.slice(sp.start, sp.end);
+    p.appendChild(btn);
+    cursor = sp.end;
+  }
+  if (cursor < text.length) {
+    p.appendChild(document.createTextNode(text.slice(cursor)));
+  }
+  return p;
+}
+
 export function renderPeek(data) {
   const container = document.getElementById("peek-content");
   const sents = (data && data.sentences) || [];
@@ -444,40 +472,90 @@ export function renderPeek(data) {
     const emptyKey = `empty:${Boolean(data && data.aligned)}`;
     if (lastPeekSig === emptyKey) return;
     lastPeekSig = emptyKey;
+    peekNodeCache.clear();
     container.innerHTML = `<span class="peek-empty">${data && data.aligned ? "No spoken sentence before this timestamp yet." : "Line peek activates once timeline alignment finishes."}</span>`;
     return;
   }
 
-  const sig = sents.map((s) => s.sent_id).join(",");
+  const sig = sents.map((s) => `${s.sent_id}:${s.upcoming ? 1 : 0}`).join(",");
   if (sig === lastPeekSig) return;
   lastPeekSig = sig;
 
-  const frag = document.createDocumentFragment();
-  sents.forEach((s, idx) => {
-    const p = document.createElement("div");
-    p.className = `peek-sent${idx === sents.length - 1 ? " is-latest" : " is-earlier"}`;
-    const text = s.text || "";
-    const spans = [...(s.spans || [])].sort((a, b) => a.start - b.start);
-    let cursor = 0;
-    for (const sp of spans) {
-      if (sp.start < cursor || sp.end > text.length) continue;
-      if (sp.start > cursor) {
-        p.appendChild(document.createTextNode(text.slice(cursor, sp.start)));
+  // Snapshot vertical positions of persisting lines for smooth FLIP upward roll
+  const oldTops = new Map();
+  for (const [sid, node] of peekNodeCache.entries()) {
+    if (node.isConnected) {
+      if (typeof node.getAnimations === "function") {
+        for (const anim of node.getAnimations()) anim.cancel();
       }
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "peek-mention";
-      btn.dataset.openChar = sp.char_id;
-      btn.title = state.charMap.get(sp.char_id)?.short_name || sp.char_id;
-      btn.textContent = text.slice(sp.start, sp.end);
-      p.appendChild(btn);
-      cursor = sp.end;
+      oldTops.set(sid, node.getBoundingClientRect().top);
     }
-    if (cursor < text.length) {
-      p.appendChild(document.createTextNode(text.slice(cursor)));
+  }
+
+  let currentIdx = -1;
+  for (let i = sents.length - 1; i >= 0; i--) {
+    if (!sents[i].upcoming) {
+      currentIdx = i;
+      break;
     }
-    frag.appendChild(p);
+  }
+
+  const frag = document.createDocumentFragment();
+  const nextCache = new Map();
+  const entering = [];
+
+  sents.forEach((s, idx) => {
+    let node = peekNodeCache.get(s.sent_id);
+    if (!node) {
+      node = buildPeekNode(s);
+      entering.push(node);
+    }
+    const roleClass = s.upcoming
+      ? "is-upcoming"
+      : idx === currentIdx
+        ? "is-current"
+        : "is-earlier";
+    node.classList.remove("is-earlier", "is-current", "is-upcoming", "is-latest");
+    node.classList.add(roleClass);
+    nextCache.set(s.sent_id, node);
+    frag.appendChild(node);
   });
+
+  peekNodeCache.clear();
+  for (const [k, v] of nextCache) peekNodeCache.set(k, v);
+
   container.replaceChildren(frag);
-  container.scrollTop = container.scrollHeight;
+
+  // FLIP glide persisting lines smoothly from their previous row to their new row
+  if (!REDUCED_MOTION()) {
+    for (const [sid, prevTop] of oldTops.entries()) {
+      const node = peekNodeCache.get(sid);
+      if (!node || typeof node.animate !== "function") continue;
+      const dy = prevTop - node.getBoundingClientRect().top;
+      if (Math.abs(dy) < 1) continue;
+      node.animate(
+        [
+          { transform: `translateY(${dy}px)` },
+          { transform: "translateY(0)" },
+        ],
+        { duration: 400, easing: FLUID_EASE }
+      );
+    }
+    for (const node of entering) {
+      if (typeof node.animate !== "function") continue;
+      const targetOpacity = node.classList.contains("is-upcoming") ? 0.66 : 1;
+      node.animate(
+        [
+          { opacity: 0, transform: "translateY(10px)" },
+          { opacity: targetOpacity, transform: "translateY(0)" },
+        ],
+        { duration: 380, easing: FLUID_EASE, fill: "backwards" }
+      );
+    }
+  }
+
+  container.scrollTo({
+    top: container.scrollHeight,
+    behavior: REDUCED_MOTION() ? "auto" : "smooth",
+  });
 }

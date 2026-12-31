@@ -88,9 +88,9 @@
     <!-- Optional Playhead-Capped Line Peek Bar (off by default, toggle with 't') -->
     <section id="peek-bar" class="peek-bar hidden" aria-label="Recent spoken lines">
       <div class="peek-inner">
-        <div class="peek-badge" title="Strictly capped at current playhead — zero future text">
+        <div class="peek-badge" title="Current spoken sentence plus 1 upcoming line from the same chapter">
           <span>Spoken</span>
-          <span class="peek-cap">playhead-capped</span>
+          <span class="peek-cap">current + next</span>
           <button id="btn-peek-mode" class="peek-mode-btn" type="button" title="Switch between 2 lines and full recent paragraph (p)">2 lines <kbd>p</kbd></button>
         </div>
         <div id="peek-content" class="peek-content">

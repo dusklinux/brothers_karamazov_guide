@@ -256,7 +256,8 @@ async function refreshPeek() {
     if (typeof data?.lead_sec === "number") peekLeadSec = data.lead_sec;
     peekNextStart = typeof data?.next_start_sec === "number" ? data.next_start_sec : null;
     const sents = (data && data.sentences) || [];
-    peekLatestStart = sents.length ? Number(sents[sents.length - 1].start_sec) : null;
+    const curSents = sents.filter((s) => !s.upcoming);
+    peekLatestStart = curSents.length ? Number(curSents[curSents.length - 1].start_sec) : null;
     renderPeek(data);
   } catch {
     /* ignore transient */

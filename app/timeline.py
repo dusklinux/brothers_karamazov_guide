@@ -670,23 +670,24 @@ class TimelineStore:
                 "sentences": [],
             }
 
+        past_limit = 1 if safe_limit <= 2 else safe_limit
         try:
             rows = self._conn.execute(
                 """
-                SELECT sent_id, start_sec, end_sec, text, entity_spans_json
+                SELECT sent_id, chapter_id, start_sec, end_sec, text, entity_spans_json
                 FROM sentences
                 WHERE start_sec <= ?
                 ORDER BY start_sec DESC, sent_id DESC
                 LIMIT ?
                 """,
-                (effective_pos, safe_limit),
+                (effective_pos, past_limit),
             ).fetchall()
             next_row = self._conn.execute(
                 """
-                SELECT start_sec
+                SELECT sent_id, chapter_id, start_sec, end_sec, text, entity_spans_json
                 FROM sentences
                 WHERE start_sec > ?
-                ORDER BY start_sec ASC
+                ORDER BY start_sec ASC, sent_id ASC
                 LIMIT 1
                 """,
                 (effective_pos,),
@@ -701,13 +702,9 @@ class TimelineStore:
                 "sentences": [],
             }
 
-        sentences: list[dict[str, Any]] = []
-        for row in reversed(rows):
-            s_start = float(row[1])
-            if s_start > effective_pos:
-                continue
-            text = str(row[3] or "")
-            raw_spans = row[4]
+        def _format_sent(row: tuple[Any, ...], *, upcoming: bool) -> dict[str, Any]:
+            text = str(row[4] or "")
+            raw_spans = row[5]
             spans: list[dict[str, Any]] = []
             if raw_spans:
                 try:
@@ -732,22 +729,31 @@ class TimelineStore:
                                 )
                 except (json.JSONDecodeError, ValueError, TypeError):
                     pass
+            return {
+                "sent_id": int(row[0]),
+                "start_sec": round(float(row[2]), 3),
+                "end_sec": round(float(row[3]), 3),
+                "text": text,
+                "spans": spans,
+                "upcoming": upcoming,
+            }
 
-            sentences.append(
-                {
-                    "sent_id": int(row[0]),
-                    "start_sec": round(s_start, 3),
-                    "end_sec": round(float(row[2]), 3),
-                    "text": text,
-                    "spans": spans,
-                }
-            )
+        sentences: list[dict[str, Any]] = []
+        for row in reversed(rows):
+            if float(row[2]) > effective_pos:
+                continue
+            sentences.append(_format_sent(row, upcoming=False))
+
+        # Include exactly 1 upcoming line from the same chapter (never leaks across chapter boundaries).
+        cur_ch_id = int(rows[0][1]) if rows else None
+        if next_row is not None and (cur_ch_id is None or int(next_row[1]) == cur_ch_id):
+            sentences.append(_format_sent(next_row, upcoming=True))
 
         return {
             "aligned": True,
             "pos_sec": round(pos_sec, 3),
             "lead_sec": round(safe_lead, 3),
-            "next_start_sec": round(float(next_row[0]), 3) if next_row is not None else None,
+            "next_start_sec": round(float(next_row[2]), 3) if next_row is not None else None,
             "sentences": sentences,
         }
 
