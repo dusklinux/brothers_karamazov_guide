@@ -1311,6 +1311,20 @@ function closeStaticDropdowns() {
   }
 }
 
+function toggleBackdropOnly(force = null) {
+  const shell = $("app");
+  const next = force !== null ? Boolean(force) : !shell.classList.contains("is-backdrop-only");
+  shell.classList.toggle("is-backdrop-only", next);
+  $("btn-backdrop").classList.toggle("is-active", next);
+  $("btn-backdrop-exit").classList.toggle("hidden", !next);
+  if (next) {
+    const label = state.scene?.location_label || "Place background";
+    showToast(`${label} — press i or Esc to show characters`);
+  } else {
+    showToast("Characters shown");
+  }
+}
+
 function toggleZenMode(force = null) {
   const shell = $("app");
   const next = force !== null ? Boolean(force) : !shell.classList.contains("is-zen");
@@ -1318,7 +1332,7 @@ function toggleZenMode(force = null) {
   $("btn-zen").classList.toggle("is-active", next);
   $("btn-zen-exit").classList.toggle("hidden", !next);
   try { localStorage.setItem("bk_zen", next ? "1" : "0"); } catch { /* ignore */ }
-  showToast(next ? "Zen mode ON (f or Esc to restore)" : "Zen mode OFF");
+  showToast(next ? "Zen mode ON (f or Esc to restore bars)" : "Zen mode OFF");
 }
 
 function closeAllOverlays() {
@@ -1461,6 +1475,8 @@ function bindKeyboard() {
         active.blur();
       } else if (isAtlasOpen() || !$("chapter-popover").classList.contains("hidden")) {
         closeAllOverlays();
+      } else if ($("app").classList.contains("is-backdrop-only")) {
+        toggleBackdropOnly(false);
       } else if ($("app").classList.contains("is-zen")) {
         toggleZenMode(false);
       } else {
@@ -1680,6 +1696,10 @@ function bindKeyboard() {
         atlasTab = "quiz";
         openAtlas(false);
         break;
+      case "i":
+        ev.preventDefault();
+        toggleBackdropOnly();
+        break;
       case "w":
         ev.preventDefault();
         renderLocationModal(state.scene.location_id || "town_overview", state.scene.location_label || "Provincial Town");
@@ -1806,6 +1826,8 @@ function bindUI() {
   document.addEventListener("click", (ev) => {
     if (!ev.target.closest("[data-static-dd]")) closeStaticDropdowns();
   });
+  $("btn-backdrop").addEventListener("click", () => toggleBackdropOnly());
+  $("btn-backdrop-exit").addEventListener("click", () => toggleBackdropOnly(false));
   $("btn-zen").addEventListener("click", () => toggleZenMode());
   $("btn-zen-exit").addEventListener("click", () => toggleZenMode(false));
 

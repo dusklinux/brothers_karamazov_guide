@@ -34,7 +34,11 @@
             <button type="button" class="themed-dd-item" data-palette-pick="ocean">Ocean</button>
           </div>
         </div>
-        <button id="btn-zen" class="tool-btn icon-only" type="button" title="Hide top bar &amp; hints (f)" aria-label="Toggle Zen focus mode">
+        <button id="btn-backdrop" class="tool-btn" type="button" title="Temporarily hide characters to view place background (i)" aria-label="Toggle place background view">
+          <span class="btn-label">Place</span>
+          <kbd>i</kbd>
+        </button>
+        <button id="btn-zen" class="tool-btn icon-only" type="button" title="Hide top &amp; bottom bars (f)" aria-label="Toggle Zen focus mode">
           <span class="btn-label">Zen</span>
           <kbd>f</kbd>
         </button>
@@ -273,9 +277,10 @@
           <div class="shortcut-row"><span class="keys"><kbd>q</kbd></span><span>Open Self-Test Quiz</span></div>
           <div class="shortcut-row"><span class="keys"><kbd>1</kbd>–<kbd>9</kbd></span><span>Inspect visible stage / mentioned card</span></div>
           <div class="shortcut-row"><span class="keys"><kbd>t</kbd> / <kbd>p</kbd></span><span>Toggle spoken text / Paragraph size</span></div>
+          <div class="shortcut-row"><span class="keys"><kbd>i</kbd></span><span>Hide characters (view place background)</span></div>
           <div class="shortcut-row"><span class="keys"><kbd>w</kbd></span><span>View current location artwork</span></div>
           <div class="shortcut-row"><span class="keys"><kbd>c</kbd></span><span>Toggle spoiler-masked Chapters</span></div>
-          <div class="shortcut-row"><span class="keys"><kbd>f</kbd> <kbd>Alt+Shift+F</kbd></span><span>Hide top bar &amp; hints (keep dock)</span></div>
+          <div class="shortcut-row"><span class="keys"><kbd>f</kbd> <kbd>Alt+Shift+F</kbd></span><span>Zen mode (hide top &amp; bottom bars)</span></div>
           <div class="shortcut-row"><span class="keys"><kbd>v</kbd></span><span>Cycle dark palette</span></div>
           <div class="shortcut-row"><span class="keys"><kbd>?</kbd> / <kbd>Esc</kbd></span><span>Shortcuts legend / Close overlay</span></div>
         </div>
@@ -294,10 +299,15 @@
   <!-- Tactile Action Toast -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <!-- Subtle Zen Mode Restore Pill -->
-  <button id="btn-zen-exit" class="zen-exit hidden" type="button" title="Show top bar &amp; hints (f or Esc)">
-    Show top bar <kbd>f</kbd>
-  </button>
+  <!-- Subtle Corner Restore Pills (Place-only & Zen Mode) -->
+  <div class="corner-pills">
+    <button id="btn-backdrop-exit" class="zen-exit hidden" type="button" title="Show foreground characters (i or Esc)">
+      Show characters <kbd>i</kbd>
+    </button>
+    <button id="btn-zen-exit" class="zen-exit hidden" type="button" title="Exit Zen mode — show top &amp; bottom bars (f or Esc)">
+      Exit Zen <kbd>f</kbd>
+    </button>
+  </div>
 
   <!-- Clean Shutdown / Disconnected Banner -->
   <div id="shutdown-overlay" class="shutdown-overlay hidden" role="alert">
