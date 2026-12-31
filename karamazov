@@ -19,7 +19,8 @@ import json, sys
 with open(sys.argv[1], "r", encoding="utf-8") as fh:
     data = json.load(fh)
 host = data.get("host") if isinstance(data.get("host"), str) else ""
-port = data.get("port") if isinstance(data.get("port"), int) else ""
+raw_port = data.get("port")
+port = raw_port if type(raw_port) is int and 1 <= raw_port <= 65535 else ""
 print(host.strip())
 print(port)
 PY
@@ -99,6 +100,12 @@ while (($# > 0)); do
     esac
 done
 
+if [[ ! "$PORT" =~ ^[0-9]+$ ]] || ((10#$PORT < 1 || 10#$PORT > 65535)); then
+    echo "Error: invalid port '$PORT' (expected 1..65535)" >&2
+    exit 2
+fi
+PORT="$((10#$PORT))"
+
 BASE_URL="http://${HOST}:${PORT}"
 
 is_healthy() {
@@ -132,15 +139,32 @@ case "$MODE" in
         fi
         ;;
     stop)
+        mkdir -p "$STATE_DIR"
+        exec 9>"$STATE_DIR/start.lock"
+        if ! flock -w 10 -x 9; then
+            echo "Error: timed out waiting for launcher lock ($STATE_DIR/start.lock)" >&2
+            exit 1
+        fi
         health="$(curl -fsS --max-time 0.8 "${BASE_URL}/api/health" 2>/dev/null || true)"
         if [[ -z "$health" ]]; then
             echo "Not running on $BASE_URL"
             exit 0
         fi
-        srv_pid="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("pid",""))' "$health" 2>/dev/null || true)"
+        srv_pid="$(python3 -c 'import json,sys; p=json.loads(sys.argv[1]).get("pid"); print(p if type(p) is int and p > 1 else "")' "$health" 2>/dev/null || true)"
+        pid_verified=0
+        if [[ "$srv_pid" =~ ^[0-9]+$ && -r "/proc/${srv_pid}/cmdline" ]]; then
+            cmdline_args=()
+            mapfile -d '' -t cmdline_args <"/proc/${srv_pid}/cmdline" 2>/dev/null || true
+            for arg in "${cmdline_args[@]}"; do
+                if [[ "$arg" == "app.server" ]]; then
+                    pid_verified=1
+                    break
+                fi
+            done
+        fi
         curl -fsS --max-time 2.0 -X POST "${BASE_URL}/api/shutdown" >/dev/null
         for _ in {1..40}; do
-            if [[ -n "$srv_pid" ]]; then
+            if ((pid_verified == 1)); then
                 if ! kill -0 "$srv_pid" 2>/dev/null; then
                     echo "Stopped cleanly."
                     exit 0
@@ -167,7 +191,7 @@ case "$MODE" in
 
         if ((FOREGROUND == 1)); then
             cd "$SCRIPT_DIR"
-            exec python3 -m app.server --host "$HOST" --port "$PORT"
+            exec python3 -m app.server --host "$HOST" --port "$PORT" 9>&-
         fi
 
         if [[ -f "$LOG_FILE" ]]; then

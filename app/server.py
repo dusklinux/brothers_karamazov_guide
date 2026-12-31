@@ -12,6 +12,7 @@ import time
 from typing import Any
 
 lazy import argparse
+lazy import math
 lazy import mimetypes
 lazy import signal
 lazy import urllib.parse
@@ -120,9 +121,16 @@ class CompanionServer:
         self._last_play_pos: float = self.saved.position_sec
         self._state_dirty: bool = False
 
-        # Last broadcast scene key to avoid redundant SSE pushes
+        # Last broadcast scene/state keys to avoid redundant SSE pushes and SQLite flushes
         self._last_scene_sig: tuple[Any, ...] | None = None
         self._last_rel_sig = self.characters.relationships_signature(self.high_water_sec)
+        self._next_rel_unlock_sec: float | None = self.characters.next_relationship_unlock_sec(
+            self.high_water_sec
+        )
+        self._last_flushed_state: tuple[Any, ...] = self._state_tuple()
+        self._last_discrete_sig: tuple[Any, ...] | None = None
+        self._locations_mtime_ns: int = -1
+        self._locations_cache: dict[str, str] = {}
 
         # Active SSE subscriber queues
         self._sse_clients: set[asyncio.Queue[tuple[str, bytes]]] = set()
@@ -155,15 +163,63 @@ class CompanionServer:
             except asyncio.QueueFull:
                 pass
 
+    def _state_tuple(self) -> tuple[Any, ...]:
+        return (
+            round(self.mpv.position, 3),
+            round(self.high_water_sec, 3),
+            round(self.mpv.volume, 1),
+            self.mpv.mute,
+            round(self.mpv.speed, 2),
+            self.peek_enabled,
+            self.peek_paragraph_mode,
+            self.mpv.trim_silence,
+        )
+
+    def _discrete_sig(self) -> tuple[Any, ...]:
+        return (
+            self.mpv.paused,
+            round(self.mpv.volume, 1),
+            self.mpv.mute,
+            round(self.mpv.speed, 2),
+            self.mpv.trim_silence,
+            self.mpv.loop_file,
+            round(self.mpv.ab_loop_a, 3) if self.mpv.ab_loop_a is not None else None,
+            round(self.mpv.ab_loop_b, 3) if self.mpv.ab_loop_b is not None else None,
+            self.mpv.file_loaded,
+            round(self.mpv.duration, 3),
+        )
+
     def _scan_locations(self) -> dict[str, str]:
         loc_dir = self.cfg.web_dir / "locations"
-        if not loc_dir.is_dir():
+        try:
+            st = loc_dir.stat()
+        except OSError:
+            self._locations_mtime_ns = -1
+            self._locations_cache = {}
             return {}
-        found: dict[str, str] = {}
-        for ext in (".webp", ".jpg", ".jpeg", ".png"):
-            for p in sorted(loc_dir.glob(f"*{ext}")):
-                found.setdefault(p.stem, f"locations/{p.name}")
-        return found
+        if st.st_mtime_ns == self._locations_mtime_ns:
+            return dict(self._locations_cache)
+
+        ext_prio = {".webp": 0, ".jpg": 1, ".jpeg": 2, ".png": 3}
+        best: dict[str, tuple[int, str]] = {}
+        try:
+            with os.scandir(loc_dir) as entries:
+                for entry in entries:
+                    if not entry.is_file():
+                        continue
+                    stem, ext = os.path.splitext(entry.name)
+                    prio = ext_prio.get(ext.lower())
+                    if prio is None:
+                        continue
+                    prev = best.get(stem)
+                    if prev is None or prio < prev[0]:
+                        best[stem] = (prio, entry.name)
+        except OSError:
+            return dict(self._locations_cache)
+
+        self._locations_mtime_ns = st.st_mtime_ns
+        self._locations_cache = {stem: f"locations/{name}" for stem, (_, name) in sorted(best.items())}
+        return dict(self._locations_cache)
 
     def _broadcast_scene_if_changed(self, *, force: bool = False) -> dict[str, Any]:
         scene = self.timeline.scene_at(self.mpv.position, self.high_water_sec)
@@ -191,39 +247,55 @@ class CompanionServer:
                 {"relationships": self.characters.active_relationships(self.high_water_sec)},
             )
 
-    def _update_high_water(self, pos: float, paused: bool) -> bool:
+    def _update_high_water(self, pos: float, paused: bool) -> tuple[bool, bool]:
         """Advance high-water monotonically only after 3s of continuous forward playback."""
         now = time.monotonic()
         if paused:
             self._play_streak_start = None
             self._last_play_pos = pos
-            return False
+            return False, False
 
         delta = pos - self._last_play_pos
         self._last_play_pos = pos
 
         if delta == 0.0:
-            return False
+            return False, False
 
-        if 0.0 < delta <= 4.0:
+        max_step = max(8.0, 4.0 * self.mpv.speed)
+        if 0.0 < delta <= max_step:
             if self._play_streak_start is None:
                 self._play_streak_start = now
-                return False
+                return False, False
             if now - self._play_streak_start >= _HIGH_WATER_STREAK_SEC and pos > self.high_water_sec:
                 self.high_water_sec = pos
                 self._state_dirty = True
+                chapters_unlocked = False
                 unlocked = self._count_unlocked_chapters(self.high_water_sec)
                 if unlocked != self._unlocked_chapter_count:
                     self._unlocked_chapter_count = unlocked
-                    return True
+                    chapters_unlocked = True
+                rel_unlocked = False
+                if (
+                    self._next_rel_unlock_sec is not None
+                    and self.high_water_sec >= self._next_rel_unlock_sec
+                ):
+                    self._next_rel_unlock_sec = self.characters.next_relationship_unlock_sec(
+                        self.high_water_sec
+                    )
+                    rel_unlocked = True
+                return chapters_unlocked, rel_unlocked
         else:
             # User jumped/scrubbed: require 3s continuous playback before unlocking future titles.
             self._play_streak_start = None
 
-        return False
+        return False, False
 
     def _flush_state(self, *, force: bool = False) -> None:
         if not force and not self._state_dirty:
+            return
+        cur = self._state_tuple()
+        if cur == self._last_flushed_state:
+            self._state_dirty = False
             return
         self.saved = self.state_store.update(
             position_sec=self.mpv.position,
@@ -235,6 +307,7 @@ class CompanionServer:
             peek_paragraph_mode=self.peek_paragraph_mode,
             trim_silence=self.mpv.trim_silence,
         )
+        self._last_flushed_state = cur
         self._state_dirty = False
 
     async def _on_mpv_event(self, kind: str, payload: dict[str, Any]) -> None:
@@ -243,9 +316,15 @@ class CompanionServer:
             return
 
         self._state_dirty = True
-        chapters_unlocked = self._update_high_water(self.mpv.position, self.mpv.paused)
+        chapters_unlocked, rel_unlocked = self._update_high_water(self.mpv.position, self.mpv.paused)
+        discrete_changed = False
+        if kind == "discrete":
+            sig = self._discrete_sig()
+            discrete_changed = sig != self._last_discrete_sig
+            self._last_discrete_sig = sig
+
         self._broadcast("tick", self._player_payload())
-        self._broadcast_scene_if_changed(force=(kind == "discrete"))
+        self._broadcast_scene_if_changed(force=discrete_changed)
 
         if chapters_unlocked:
             self._broadcast(
@@ -258,7 +337,10 @@ class CompanionServer:
             self._broadcast_relationships_if_changed()
             self._broadcast_scene_if_changed(force=True)
             self._flush_state(force=True)
-        elif kind == "discrete":
+        elif rel_unlocked:
+            self._broadcast_relationships_if_changed()
+            self._flush_state(force=True)
+        elif discrete_changed:
             self._flush_state(force=True)
 
     async def _state_flush_loop(self) -> None:
@@ -411,9 +493,11 @@ class CompanionServer:
                     await self._close_writer(writer)
                     return
 
+        sse_started = False
         try:
             if path == "/api/events" and method == "GET":
-                await self._handle_sse(writer)
+                sse_started = True
+                await self._handle_sse(reader, writer)
                 return
 
             if path == "/favicon.ico" and method in ("GET", "HEAD"):
@@ -433,10 +517,11 @@ class CompanionServer:
             pass
         except Exception as exc:
             log.exception("Unhandled HTTP error on %s %s: %s", method, path, exc)
-            try:
-                await self._send_json(writer, 500, {"error": str(exc)})
-            except OSError:
-                pass
+            if not sse_started and not writer.is_closing():
+                try:
+                    await self._send_json(writer, 500, {"error": str(exc)})
+                except OSError:
+                    pass
         finally:
             await self._close_writer(writer)
 
@@ -488,7 +573,7 @@ class CompanionServer:
                 limit = max(1, min(12, int(raw_limit)))
             except ValueError:
                 limit = 2
-            lead_sec = max(1.2, min(2.5, 1.5 * self.mpv.speed))
+            lead_sec = 0.0 if self.mpv.paused else max(1.2, min(2.5, 1.5 * self.mpv.speed))
             payload = self.timeline.peek_at(self.mpv.position, limit=limit, lead_sec=lead_sec)
             await self._send_json(writer, 200, payload, head_only=(method == "HEAD"))
             return
@@ -536,12 +621,28 @@ class CompanionServer:
         if path == "/api/highwater/reset":
             target = self.mpv.position
             if "position" in data and data["position"] is not None:
+                raw_pos = data["position"]
+                if isinstance(raw_pos, bool):
+                    await self._send_json(writer, 400, {"error": "invalid position: bool not allowed"})
+                    return
+                try:
+                    req_pos = float(raw_pos)
+                except (ValueError, TypeError) as exc:
+                    await self._send_json(writer, 400, {"error": f"invalid position: {exc}"})
+                    return
+                if not math.isfinite(req_pos):
+                    await self._send_json(writer, 400, {"error": "invalid position: must be finite"})
+                    return
                 # Never allow setting high-water ahead of current playhead via reset.
-                target = max(0.0, min(self.mpv.position, float(data["position"])))
+                target = max(0.0, min(self.mpv.position, req_pos))
             self.saved = self.state_store.reset_high_water(target)
             self.high_water_sec = self.saved.high_water_sec
+            self._last_flushed_state = self._state_tuple()
             self._play_streak_start = None
             self._unlocked_chapter_count = self._count_unlocked_chapters(self.high_water_sec)
+            self._next_rel_unlock_sec = self.characters.next_relationship_unlock_sec(
+                self.high_water_sec
+            )
             chapters = self.timeline.chapters_for_ui(self.high_water_sec)
             self._broadcast(
                 "chapters_updated",
@@ -644,7 +745,7 @@ class CompanionServer:
         except (ValueError, TypeError) as exc:
             await self._send_json(writer, 400, {"error": f"invalid parameter: {exc}"})
             return
-        except (ConnectionError, TimeoutError) as exc:
+        except (ConnectionError, TimeoutError, RuntimeError) as exc:
             await self._send_json(writer, 503, {"error": f"mpv unavailable: {exc}"})
             return
 
@@ -652,14 +753,20 @@ class CompanionServer:
             self._play_streak_start = None
             self._last_play_pos = self.mpv.position
 
-        self._flush_state(force=True)
+        self._last_discrete_sig = self._discrete_sig()
+        if action in ("volume_rel", "set_volume"):
+            self._state_dirty = True
+        else:
+            self._flush_state(force=True)
         player = self._player_payload()
         self._broadcast("tick", player)
         scene = self._broadcast_scene_if_changed(force=seek_performed)
 
         await self._send_json(writer, 200, {"ok": True, "player": player, "scene": scene})
 
-    async def _handle_sse(self, writer: asyncio.StreamWriter) -> None:
+    async def _handle_sse(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
         header = (
             "HTTP/1.1 200 OK\r\n"
             "Content-Type: text/event-stream; charset=utf-8\r\n"
@@ -672,26 +779,52 @@ class CompanionServer:
         writer.write(_format_sse("scene", self.timeline.scene_at(self.mpv.position, self.high_water_sec)))
         queue: asyncio.Queue[tuple[str, bytes]] = asyncio.Queue(maxsize=64)
         self._sse_clients.add(queue)
-        await writer.drain()
+        await asyncio.wait_for(writer.drain(), timeout=5.0)
 
+        eof_task: asyncio.Task[bytes] = asyncio.create_task(reader.read(1))
         try:
             while True:
                 if self._stopping and queue.empty():
                     break
-                try:
-                    event, frame = await asyncio.wait_for(queue.get(), timeout=_SSE_KEEPALIVE_SEC)
-                    writer.write(frame)
-                    await writer.drain()
-                    if event == "shutdown":
-                        break
-                except TimeoutError:
+                get_task: asyncio.Task[tuple[str, bytes]] = asyncio.create_task(queue.get())
+                done, pending = await asyncio.wait(
+                    {get_task, eof_task},
+                    timeout=_SSE_KEEPALIVE_SEC,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if not done:
+                    get_task.cancel()
+                    try:
+                        await get_task
+                    except asyncio.CancelledError:
+                        pass
                     if self._stopping:
                         break
                     writer.write(b": keepalive\n\n")
-                    await writer.drain()
-        except (BrokenPipeError, ConnectionResetError, asyncio.CancelledError, OSError):
+                    await asyncio.wait_for(writer.drain(), timeout=5.0)
+                    continue
+                if eof_task in done:
+                    if get_task in pending:
+                        get_task.cancel()
+                        try:
+                            await get_task
+                        except asyncio.CancelledError:
+                            pass
+                    break
+                event, frame = get_task.result()
+                writer.write(frame)
+                await asyncio.wait_for(writer.drain(), timeout=5.0)
+                if event == "shutdown":
+                    break
+        except (BrokenPipeError, ConnectionResetError, TimeoutError, asyncio.CancelledError, OSError):
             pass
         finally:
+            if not eof_task.done():
+                eof_task.cancel()
+                try:
+                    await eof_task
+                except (asyncio.CancelledError, OSError):
+                    pass
             self._sse_clients.discard(queue)
 
     async def _serve_static(

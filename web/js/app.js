@@ -25,6 +25,8 @@ import {
   renderLookalikeModal,
   renderLocationModal,
   renderPeek,
+  clearCardCache,
+  resetPeekSig,
   preloadPortraits,
   preloadLocations,
   createAvatarMarkup,
@@ -54,10 +56,11 @@ let mapCircleFilter = "all";
 let mapScopeScene = false;
 let openMapDropdown = null;
 let isDraggingScrubber = false;
+let scrubPreviewSec = null;
+let ignoreHoverUntil = 0;
 let isDraggingVol = false;
 let volTimer = null;
 let pendingVol = null;
-let peekRefreshTimer = null;
 let quizOrder = [];
 let quizIdx = 0;
 let quizRevealed = false;
@@ -139,7 +142,7 @@ function renderScrubberTicks() {
 }
 
 function updateTransport(p = state.player) {
-  const pos = effectivePosition();
+  const pos = isDraggingScrubber && scrubPreviewSec !== null ? scrubPreviewSec : effectivePosition();
   const dur = Math.max(0, Number(p.duration || state.coverage.duration_sec || 0));
   const hw = Math.max(0, Number(p.high_water_sec || 0));
   const pct = dur > 0 ? Math.min(100, (pos / dur) * 100) : 0;
@@ -245,17 +248,15 @@ function renderChapters() {
 function toggleChapterPopover() {
   const pop = $("chapter-popover");
   const opening = pop.classList.contains("hidden");
+  if (opening) {
+    closeStaticDropdowns();
+    $("quit-popover").classList.add("hidden");
+  }
   pop.classList.toggle("hidden");
   if (opening) {
     renderChapters();
     pop.querySelector(".chapter-item.is-current")?.scrollIntoView({ block: "center" });
   }
-}
-
-function schedulePeekRefresh() {
-  if (!state.prefs.peek_enabled) return;
-  clearTimeout(peekRefreshTimer);
-  peekRefreshTimer = window.setTimeout(refreshPeek, 60);
 }
 
 async function refreshPeek() {
@@ -598,7 +599,7 @@ function renderAtlasPreview(charId, { isHover = false } = {}) {
       <div class="preview-head-info">
         <div class="card-badges">
           <span class="circle-badge">${escapeHtml(circle.name)}</span>
-          ${char.age ? `<span class="age-pill">${escapeHtml(char.age)}</span>` : ""}
+          ${char.age ? `<span class="age-badge">${escapeHtml(char.age)}</span>` : ""}
           <span class="preview-mode-pill${isLockedChar ? " is-locked" : ""}">${pillText}</span>
         </div>
         <h2 class="preview-name">${escapeHtml(char.display_name)}</h2>
@@ -744,14 +745,8 @@ function resolveMapLabelCollisions(svg, focusId) {
         if (ox <= 0 || oy <= 0) continue;
         moved = true;
 
-        // Prefer vertical separation (keeping horizontal proximity to dot), pushing outward first
-        const aTop = A.ny < CY;
-        const bTop = B.ny < CY;
-        let dir = A.by <= B.by ? -1 : 1;
-        if (aTop && bTop) {
-          // On top arc, push higher-priority left/middle slightly upward when room allows
-          dir = A.ny < B.ny ? -1 : 1;
-        }
+        // Separate monotonically along live vertical positions (zero pass-to-pass oscillation)
+        const dir = A.y === B.y ? (A.ny <= B.ny ? -1 : 1) : (A.y < B.y ? -1 : 1);
         const push = oy + 1.5;
         if (A.fixed && !B.fixed) {
           B.y -= dir * push;
@@ -800,24 +795,51 @@ function resolveMapLabelCollisions(svg, focusId) {
   }
 }
 
+function syncMapDropdownUI() {
+  const body = $("atlas-body");
+  if (!body) return;
+  body.querySelectorAll(".themed-dd[data-dd]").forEach((dd) => {
+    const isOpen = dd.dataset.dd === openMapDropdown;
+    dd.classList.toggle("is-open", isOpen);
+    const btn = dd.querySelector(".themed-dd-btn");
+    const menu = dd.querySelector(".themed-dd-menu");
+    if (btn) btn.setAttribute("aria-expanded", String(isOpen));
+    if (menu) menu.classList.toggle("hidden", !isOpen);
+  });
+}
+
+function syncMapLockUI() {
+  const unlockBtn = $("atlas-body")?.querySelector("[data-map-unlock]");
+  if (unlockBtn) unlockBtn.classList.toggle("hidden", !mapLocked);
+  applyMapHighlight(mapHoverId);
+  renderAtlasPreview(mapHoverId || mapFocusId, {
+    isHover: Boolean(mapHoverId && (mapHoverId !== mapFocusId || !mapLocked)),
+  });
+}
+
 function renderRelationshipMap(body, countEl) {
   const allChars = state.charactersData.characters || [];
   const sceneSet = new Set((state.scene.in_scene || []).filter((id) => state.charMap.has(id)));
-  const rels = (state.relationships || []).filter((r) => {
-    if (mapKindFilter !== "all" && r.kind !== mapKindFilter) return false;
-    if (mapScopeScene && sceneSet.size > 0 && !(sceneSet.has(r.a) && sceneSet.has(r.b))) return false;
-    return true;
-  });
+  const sceneEmpty = mapScopeScene && sceneSet.size === 0;
+  const rels = sceneEmpty
+    ? []
+    : (state.relationships || []).filter((r) => {
+        if (mapKindFilter !== "all" && r.kind !== mapKindFilter) return false;
+        if (mapScopeScene && !(sceneSet.has(r.a) && sceneSet.has(r.b))) return false;
+        return true;
+      });
 
-  let nodes = mapScopeScene && sceneSet.size > 0
-    ? allChars.filter((c) => sceneSet.has(c.id))
-    : allChars;
+  let nodes = sceneEmpty
+    ? []
+    : (mapScopeScene ? allChars.filter((c) => sceneSet.has(c.id)) : allChars);
   if (!mapScopeScene && mapCircleFilter !== "all") {
     nodes = nodes.filter((c) => c.circle === mapCircleFilter);
   }
   const nodeIds = new Set(nodes.map((c) => c.id));
   const visibleRels = rels.filter((r) => nodeIds.has(r.a) && nodeIds.has(r.b));
   if (!nodeIds.has(mapFocusId)) {
+    mapLocked = false;
+    mapHoverId = null;
     mapFocusId = (nodes.find((c) => sceneSet.has(c.id)) || nodes[0] || {}).id || "";
   }
 
@@ -940,9 +962,9 @@ function renderRelationshipMap(body, countEl) {
     return `
       <g class="map-node${isHub ? " is-hub" : ""}" data-map-node="${escapeHtml(c.id)}" data-on-stage="${isStage ? "1" : "0"}" data-nx="${p.x.toFixed(1)}" data-ny="${p.y.toFixed(1)}">
         <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${Math.max(14, rad + 6).toFixed(1)}" fill="transparent"/>
-        ${isStage ? `<circle class="stage-ring" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(rad + 4).toFixed(1)}" fill="none" stroke="#f4d29b" stroke-width="1.4" stroke-dasharray="2.5 2"/>` : ""}
-        <circle class="node-dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${rad.toFixed(1)}" fill="${cir.color}" stroke="#141210" stroke-width="${isHub ? 1.6 : 1.1}"/>
-        <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" data-bx="${lx.toFixed(1)}" data-by="${ly.toFixed(1)}" text-anchor="${anchor}" fill="#e6dccb" font-size="${isHub ? 10.5 : 10}">${escapeHtml(labelText)}</text>
+        ${isStage ? `<circle class="stage-ring" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(rad + 4).toFixed(1)}" fill="none" stroke="var(--accent-amber)" stroke-width="1.4" stroke-dasharray="2.5 2"/>` : ""}
+        <circle class="node-dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${rad.toFixed(1)}" fill="${cir.color}" stroke="var(--bg-portrait)" stroke-width="${isHub ? 1.6 : 1.1}"/>
+        <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" data-bx="${lx.toFixed(1)}" data-by="${ly.toFixed(1)}" text-anchor="${anchor}" fill="var(--text-primary)" font-size="${isHub ? 10.5 : 10}">${escapeHtml(labelText)}</text>
       </g>
     `;
   }).join("");
@@ -959,37 +981,46 @@ function renderRelationshipMap(body, countEl) {
 
   const circleMenuHtml = `
     <div class="themed-dd${openMapDropdown === "circle" ? " is-open" : ""}" data-dd="circle">
-      <button type="button" class="themed-dd-btn" data-dd-toggle="circle"${mapScopeScene ? " disabled" : ""}>
+      <button type="button" class="themed-dd-btn" data-dd-toggle="circle" aria-expanded="${openMapDropdown === "circle"}"${mapScopeScene ? " disabled" : ""}>
         <span class="dd-btn-label">${circleBtnLabel}</span>
         <span class="dd-caret" aria-hidden="true">&#9662;</span>
       </button>
-      ${openMapDropdown === "circle" ? `
-        <div class="themed-dd-menu" role="listbox">
-          <button type="button" class="themed-dd-item${mapCircleFilter === "all" ? " is-selected" : ""}" data-dd-pick="circle" data-dd-val="all">All Circles</button>
-          ${circles.map((cir) => `<button type="button" class="themed-dd-item${mapCircleFilter === cir.id ? " is-selected" : ""}" data-dd-pick="circle" data-dd-val="${escapeHtml(cir.id)}"><span class="cir-dot" style="background:${cir.color}"></span>${escapeHtml(cir.short)}</button>`).join("")}
-        </div>
-      ` : ""}
+      <div class="themed-dd-menu${openMapDropdown === "circle" ? "" : " hidden"}" role="listbox">
+        <button type="button" class="themed-dd-item${mapCircleFilter === "all" ? " is-selected" : ""}" data-dd-pick="circle" data-dd-val="all">All Circles</button>
+        ${circles.map((cir) => `<button type="button" class="themed-dd-item${mapCircleFilter === cir.id ? " is-selected" : ""}" data-dd-pick="circle" data-dd-val="${escapeHtml(cir.id)}"><span class="cir-dot" style="background:${cir.color}"></span>${escapeHtml(cir.short)}</button>`).join("")}
+      </div>
     </div>
   `;
 
   const typeMenuHtml = `
     <div class="themed-dd${openMapDropdown === "kind" ? " is-open" : ""}" data-dd="kind">
-      <button type="button" class="themed-dd-btn" data-dd-toggle="kind">
+      <button type="button" class="themed-dd-btn" data-dd-toggle="kind" aria-expanded="${openMapDropdown === "kind"}">
         <span class="dd-btn-label">${typeBtnLabel}</span>
         <span class="dd-caret" aria-hidden="true">&#9662;</span>
       </button>
-      ${openMapDropdown === "kind" ? `
-        <div class="themed-dd-menu" role="listbox">
-          ${kinds.map((k) => {
-            const st = KIND_STYLE[k];
-            const sw = st ? `<span class="edge-swatch" style="border-top:2px ${st.dash ? "dashed" : "solid"} ${st.color}"></span>` : "";
-            const lbl = k === "all" ? "All Types" : st.label;
-            return `<button type="button" class="themed-dd-item${mapKindFilter === k ? " is-selected" : ""}" data-dd-pick="kind" data-dd-val="${k}">${sw}${lbl}</button>`;
-          }).join("")}
-        </div>
-      ` : ""}
+      <div class="themed-dd-menu${openMapDropdown === "kind" ? "" : " hidden"}" role="listbox">
+        ${kinds.map((k) => {
+          const st = KIND_STYLE[k];
+          const sw = st ? `<span class="edge-swatch" style="border-top:2px ${st.dash ? "dashed" : "solid"} ${st.color}"></span>` : "";
+          const lbl = k === "all" ? "All Types" : st.label;
+          return `<button type="button" class="themed-dd-item${mapKindFilter === k ? " is-selected" : ""}" data-dd-pick="kind" data-dd-val="${k}">${sw}${lbl}</button>`;
+        }).join("")}
+      </div>
     </div>
   `;
+
+  const mapCanvasHtml = sceneEmpty
+    ? `<div class="map-scene-empty">
+         <p class="map-empty">No characters are on stage during this narration passage.</p>
+         <button type="button" class="btn-subtle" data-map-scope="all">Show All 44 Characters</button>
+       </div>`
+    : `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" class="rel-map-svg" role="img" aria-label="Character relationship map">
+         <circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="rgba(255,255,255,0.05)" stroke-dasharray="3 4"/>
+         ${innerList.length ? `<circle cx="${CX}" cy="${CY}" r="${(R * 0.44).toFixed(1)}" fill="none" stroke="color-mix(in srgb, var(--accent-amber) 18%, transparent)" stroke-dasharray="2 4"/>` : ""}
+         ${arcSegments.join("")}
+         ${edgesSvg}
+         ${nodesSvg}
+       </svg>`;
 
   body.innerHTML = `
     <div class="map-toolbar">
@@ -998,16 +1029,10 @@ function renderRelationshipMap(body, countEl) {
       ${circleMenuHtml}
       ${typeMenuHtml}
       <span class="map-count-pill tabular">${visibleRels.length} links</span>
-      ${mapLocked ? `<button type="button" class="map-unlock-btn" data-map-unlock="1" title="Release lock (u)">Unlock</button>` : ""}
+      <button type="button" class="map-unlock-btn${mapLocked ? "" : " hidden"}" data-map-unlock="1" title="Release lock (u)">Unlock</button>
     </div>
     <div class="map-svg-wrap is-full">
-      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" class="rel-map-svg" role="img" aria-label="Character relationship map">
-        <circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="rgba(255,255,255,0.05)" stroke-dasharray="3 4"/>
-        ${innerList.length ? `<circle cx="${CX}" cy="${CY}" r="${(R * 0.44).toFixed(1)}" fill="none" stroke="rgba(224,178,108,0.12)" stroke-dasharray="2 4"/>` : ""}
-        ${arcSegments.join("")}
-        ${edgesSvg}
-        ${nodesSvg}
-      </svg>
+      ${mapCanvasHtml}
       <div class="map-legend" role="group" aria-label="Filter relationship types">
         <button type="button" class="legend-btn${mapKindFilter === "family" ? " is-active" : (mapKindFilter !== "all" ? " is-dim" : "")}" data-legend-kind="family" style="--lg-c:var(--rel-family)" title="Toggle Family only"><i class="lg-solid" style="border-color:var(--rel-family)"></i>family</button>
         <button type="button" class="legend-btn${mapKindFilter === "romance" ? " is-active" : (mapKindFilter !== "all" ? " is-dim" : "")}" data-legend-kind="romance" style="--lg-c:var(--rel-romance)" title="Toggle Romance only"><i class="lg-solid" style="border-color:var(--rel-romance)"></i>romance</button>
@@ -1016,13 +1041,17 @@ function renderRelationshipMap(body, countEl) {
         <button type="button" class="legend-btn${mapKindFilter === "friendship" ? " is-active" : (mapKindFilter !== "all" ? " is-dim" : "")}" data-legend-kind="friendship" style="--lg-c:var(--rel-friendship)" title="Toggle Friendship only"><i class="lg-solid" style="border-color:var(--rel-friendship)"></i>friend</button>
         <button type="button" class="legend-btn${mapKindFilter === "service" ? " is-active" : (mapKindFilter !== "all" ? " is-dim" : "")}" data-legend-kind="service" style="--lg-c:var(--rel-service)" title="Toggle Service only"><i class="lg-dot"></i>service</button>
         <button type="button" class="legend-btn${mapKindFilter === "social" ? " is-active" : (mapKindFilter !== "all" ? " is-dim" : "")}" data-legend-kind="social" style="--lg-c:var(--rel-social)" title="Toggle Social only"><i class="lg-dot" style="border-color:var(--rel-social)"></i>social</button>
-        <button type="button" class="legend-btn${mapScopeScene ? " is-active" : ""}" data-legend-scene="1" style="--lg-c:#f4d29b"${sceneSet.size ? "" : " disabled"} title="Toggle Current Scene filter (x)"><i class="lg-ring"></i>scene</button>
+        <button type="button" class="legend-btn${mapScopeScene ? " is-active" : ""}" data-legend-scene="1" style="--lg-c:var(--accent-amber)"${sceneSet.size ? "" : " disabled"} title="Toggle Current Scene filter (x)"><i class="lg-ring"></i>scene</button>
       </div>
     </div>
   `;
 
-  applyMapHighlight(mapHoverId);
-  renderAtlasPreview(mapHoverId || mapFocusId, { isHover: Boolean(mapHoverId && mapHoverId !== mapFocusId) });
+  if (sceneEmpty) {
+    renderAtlasPreview(null);
+  } else {
+    applyMapHighlight(mapHoverId);
+    renderAtlasPreview(mapHoverId || mapFocusId, { isHover: Boolean(mapHoverId && mapHoverId !== mapFocusId) });
+  }
 }
 
 function openAtlasMap(focusId) {
@@ -1146,7 +1175,7 @@ function renderAtlasBody() {
       <div class="ref-card is-rule">
         <h3>${escapeHtml(r.rule)}</h3>
         <p>${escapeHtml(r.detail)}</p>
-        <p style="color:#e6cfa9;font-family:var(--font-serif);font-style:italic">${escapeHtml(r.example)}</p>
+        <p style="color:var(--accent-amber);font-family:var(--font-serif);font-style:italic">${escapeHtml(r.example)}</p>
       </div>
     `).join("");
     return;
@@ -1222,6 +1251,7 @@ function isAtlasOpen() {
 
 function moveAtlasSelection(delta) {
   if (!atlasVisibleIds.length) return;
+  ignoreHoverUntil = performance.now() + 180;
   atlasSelectedIdx = (atlasSelectedIdx + delta + atlasVisibleIds.length) % atlasVisibleIds.length;
   const rows = $("atlas-body").querySelectorAll(".atlas-row");
   rows.forEach((r, i) => r.classList.toggle("is-selected", i === atlasSelectedIdx));
@@ -1243,11 +1273,21 @@ function applyPalette(name) {
   try { localStorage.setItem("bk_palette", p); } catch { /* ignore */ }
 }
 
+function getOpenStaticDropdownId() {
+  for (const id of ["speed-dd", "palette-dd"]) {
+    const menu = $(`${id}-menu`);
+    if (menu && !menu.classList.contains("hidden")) return id;
+  }
+  return null;
+}
+
 function closeStaticDropdowns() {
   for (const id of ["speed-dd", "palette-dd"]) {
     const wrap = $(id);
+    const btn = $(`${id}-btn`);
     const menu = $(`${id}-menu`);
     if (wrap) wrap.classList.remove("is-open");
+    if (btn) btn.setAttribute("aria-expanded", "false");
     if (menu) menu.classList.add("hidden");
   }
 }
@@ -1308,7 +1348,8 @@ function bindScrubber() {
     const lbl = findChapterLabelAt(sec);
     tooltip.textContent = lbl ? `${fmtClock(sec)} · ${lbl}` : fmtClock(sec);
     if (isDraggingScrubber) {
-      queueSeekAbsolute(sec, () => updateTransport());
+      scrubPreviewSec = sec;
+      updateTransport();
     }
   });
 
@@ -1319,23 +1360,30 @@ function bindScrubber() {
   scrub.addEventListener("pointerdown", (ev) => {
     isDraggingScrubber = true;
     scrub.setPointerCapture(ev.pointerId);
-    const { sec } = posFromEvent(ev);
-    queueSeekAbsolute(sec, () => updateTransport());
+    const { ratio, sec } = posFromEvent(ev);
+    scrubPreviewSec = sec;
+    tooltip.classList.remove("hidden");
+    tooltip.style.left = `${(ratio * 100).toFixed(2)}%`;
+    const lbl = findChapterLabelAt(sec);
+    tooltip.textContent = lbl ? `${fmtClock(sec)} · ${lbl}` : fmtClock(sec);
+    updateTransport();
   });
 
   scrub.addEventListener("pointerup", (ev) => {
     if (!isDraggingScrubber) return;
     isDraggingScrubber = false;
-    scrub.releasePointerCapture(ev.pointerId);
+    scrubPreviewSec = null;
+    if (scrub.hasPointerCapture?.(ev.pointerId)) scrub.releasePointerCapture(ev.pointerId);
     const { sec } = posFromEvent(ev);
     queueSeekAbsolute(sec, () => updateTransport());
-    schedulePeekRefresh();
   });
 
   const cancelDrag = () => {
     if (!isDraggingScrubber) return;
     isDraggingScrubber = false;
+    scrubPreviewSec = null;
     tooltip.classList.add("hidden");
+    updateTransport();
   };
   scrub.addEventListener("pointercancel", cancelDrag);
   scrub.addEventListener("lostpointercapture", cancelDrag);
@@ -1373,12 +1421,19 @@ function bindKeyboard() {
     if (ev.key === "Escape") {
       ev.preventDefault();
       lastGTap = 0;
+      const openStaticDd = getOpenStaticDropdownId();
       if (modalOpen) {
         $("modal-backdrop").classList.add("hidden");
       } else if (shortcutsOpen) {
         $("shortcuts-backdrop").classList.add("hidden");
       } else if (quitOpen) {
         $("quit-popover").classList.add("hidden");
+      } else if (openStaticDd) {
+        closeStaticDropdowns();
+        $(`${openStaticDd}-btn`)?.focus();
+      } else if (openMapDropdown) {
+        openMapDropdown = null;
+        syncMapDropdownUI();
       } else if (isTextInput) {
         active.blur();
       } else if (isAtlasOpen() || !$("chapter-popover").classList.contains("hidden")) {
@@ -1420,7 +1475,7 @@ function bindKeyboard() {
     // Atlas navigation mode when drawer is open
     if (isAtlasOpen()) {
       if (atlasTab === "map" && !$("atlas-search").value.trim()) {
-        if (ev.key === "u") { ev.preventDefault(); mapLocked = false; mapHoverId = null; renderAtlasBody(); showToast("Map unlocked (free explore)"); return; }
+        if (ev.key === "u") { ev.preventDefault(); mapLocked = false; mapHoverId = null; syncMapLockUI(); showToast("Map unlocked (free explore)"); return; }
         if (ev.key === "x") { ev.preventDefault(); mapScopeScene = !mapScopeScene; renderAtlasBody(); return; }
         if (ev.key === "Enter" && mapFocusId) { ev.preventDefault(); renderCharacterModal(mapFocusId); return; }
         if (ev.key === "M") { ev.preventDefault(); closeAtlas(); return; }
@@ -1471,23 +1526,23 @@ function bindKeyboard() {
       case "h":
       case "ArrowLeft":
         ev.preventDefault();
-        queueSeekRelative(ev.shiftKey ? -30 : -5, () => { updateTransport(); schedulePeekRefresh(); });
+        queueSeekRelative(ev.shiftKey ? -30 : -5, () => updateTransport());
         showToast(ev.shiftKey ? "−30s" : "−5s");
         break;
       case "H":
         ev.preventDefault();
-        queueSeekRelative(-30, () => { updateTransport(); schedulePeekRefresh(); });
+        queueSeekRelative(-30, () => updateTransport());
         showToast("−30s");
         break;
       case "l":
       case "ArrowRight":
         ev.preventDefault();
-        queueSeekRelative(ev.shiftKey ? 30 : 5, () => { updateTransport(); schedulePeekRefresh(); });
+        queueSeekRelative(ev.shiftKey ? 30 : 5, () => updateTransport());
         showToast(ev.shiftKey ? "+30s" : "+5s");
         break;
       case "L":
         ev.preventDefault();
-        queueSeekRelative(30, () => { updateTransport(); schedulePeekRefresh(); });
+        queueSeekRelative(30, () => updateTransport());
         showToast("+30s");
         break;
       case "j":
@@ -1633,10 +1688,10 @@ function bindKeyboard() {
 
 function bindUI() {
   $("btn-play").addEventListener("click", () => control("toggle_pause").catch(() => {}));
-  $("btn-back-30").addEventListener("click", () => queueSeekRelative(-30, () => { updateTransport(); schedulePeekRefresh(); }));
-  $("btn-back-5").addEventListener("click", () => queueSeekRelative(-5, () => { updateTransport(); schedulePeekRefresh(); }));
-  $("btn-fwd-5").addEventListener("click", () => queueSeekRelative(5, () => { updateTransport(); schedulePeekRefresh(); }));
-  $("btn-fwd-30").addEventListener("click", () => queueSeekRelative(30, () => { updateTransport(); schedulePeekRefresh(); }));
+  $("btn-back-30").addEventListener("click", () => queueSeekRelative(-30, () => updateTransport()));
+  $("btn-back-5").addEventListener("click", () => queueSeekRelative(-5, () => updateTransport()));
+  $("btn-fwd-5").addEventListener("click", () => queueSeekRelative(5, () => updateTransport()));
+  $("btn-fwd-30").addEventListener("click", () => queueSeekRelative(30, () => updateTransport()));
   $("btn-prev-ch").addEventListener("click", () => control("prev_chapter").catch(() => {}));
   $("btn-next-ch").addEventListener("click", () => control("next_chapter").catch(() => {}));
   $("btn-silence").addEventListener("click", () => {
@@ -1679,12 +1734,16 @@ function bindUI() {
   });
   const toggleStaticDd = (id) => {
     const wrap = $(id);
+    const btn = $(`${id}-btn`);
     const menu = $(`${id}-menu`);
     if (!wrap || !menu) return;
     const willOpen = menu.classList.contains("hidden");
     closeStaticDropdowns();
     if (willOpen) {
+      $("chapter-popover").classList.add("hidden");
+      $("quit-popover").classList.add("hidden");
       wrap.classList.add("is-open");
+      if (btn) btn.setAttribute("aria-expanded", "true");
       menu.classList.remove("hidden");
     }
   };
@@ -1744,13 +1803,14 @@ function bindUI() {
       return;
     }
     if (!q && (atlasTab === "quiz" || atlasTab === "rules")) return;
+    if (performance.now() < ignoreHoverUntil) return;
     const row = ev.target.closest("[data-open-char]");
     const nextId = row ? row.dataset.openChar : null;
     if (nextId === mapHoverId) return;
     mapHoverId = nextId;
     if (nextId) {
       renderAtlasPreview(nextId, { isHover: true });
-    } else {
+    } else if (atlasTab !== "lookalikes" || q) {
       renderAtlasPreview(atlasVisibleIds[atlasSelectedIdx] || null, { isHover: false });
     }
   });
@@ -1764,7 +1824,7 @@ function bindUI() {
       return;
     }
     mapHoverId = null;
-    if (!q && (atlasTab === "quiz" || atlasTab === "rules")) return;
+    if (!q && (atlasTab === "quiz" || atlasTab === "rules" || atlasTab === "lookalikes")) return;
     renderAtlasPreview(atlasVisibleIds[atlasSelectedIdx] || null, { isHover: false });
   });
   $("atlas-preview").addEventListener("click", (ev) => {
@@ -1776,9 +1836,16 @@ function bindUI() {
         if (mapLocked && targetId === mapFocusId) mapLocked = false;
         else { mapFocusId = targetId; mapLocked = true; }
         mapHoverId = null;
-        renderAtlasBody();
+        syncMapLockUI();
       } else {
         mapHoverId = null;
+        const foundIdx = atlasVisibleIds.indexOf(targetId);
+        if (foundIdx >= 0) {
+          atlasSelectedIdx = foundIdx;
+          const rows = $("atlas-body").querySelectorAll(".atlas-row");
+          rows.forEach((r, i) => r.classList.toggle("is-selected", i === atlasSelectedIdx));
+          rows[atlasSelectedIdx]?.scrollIntoView({ block: "nearest" });
+        }
         renderAtlasPreview(targetId, { isHover: false });
       }
       return;
@@ -1794,7 +1861,7 @@ function bindUI() {
       ev.stopPropagation();
       const name = ddToggle.dataset.ddToggle;
       openMapDropdown = openMapDropdown === name ? null : name;
-      renderAtlasBody();
+      syncMapDropdownUI();
       return;
     }
     const ddPick = ev.target.closest("[data-dd-pick]");
@@ -1805,10 +1872,6 @@ function bindUI() {
       openMapDropdown = null;
       renderAtlasBody();
       return;
-    }
-    if (openMapDropdown && !ev.target.closest(".themed-dd")) {
-      openMapDropdown = null;
-      renderAtlasBody();
     }
     const lgKind = ev.target.closest("[data-legend-kind]");
     if (lgKind) {
@@ -1828,7 +1891,7 @@ function bindUI() {
     if (ev.target.closest("[data-map-unlock]")) {
       mapLocked = false;
       mapHoverId = null;
-      renderAtlasBody();
+      syncMapLockUI();
       return;
     }
     const mapNode = ev.target.closest("[data-map-node]");
@@ -1842,25 +1905,14 @@ function bindUI() {
         mapLocked = true;
       }
       mapHoverId = null;
-      renderAtlasBody();
-      return;
-    }
-    const mapCircle = ev.target.closest("[data-map-circle]");
-    if (mapCircle) {
-      mapCircleFilter = mapCircle.dataset.mapCircle;
-      renderAtlasBody();
+      syncMapLockUI();
       return;
     }
     const mapScope = ev.target.closest("[data-map-scope]");
     if (mapScope) {
       mapScopeScene = mapScope.dataset.mapScope === "scene";
       if (mapScopeScene) mapCircleFilter = "all";
-      renderAtlasBody();
-      return;
-    }
-    const mapKind = ev.target.closest("[data-map-kind]");
-    if (mapKind) {
-      mapKindFilter = mapKind.dataset.mapKind;
+      openMapDropdown = null;
       renderAtlasBody();
       return;
     }
@@ -1917,7 +1969,14 @@ function bindUI() {
     if (ev.target.id === "modal-backdrop") $("modal-backdrop").classList.add("hidden");
   });
 
-  $("btn-quit").addEventListener("click", () => $("quit-popover").classList.toggle("hidden"));
+  $("btn-quit").addEventListener("click", () => {
+    const opening = $("quit-popover").classList.contains("hidden");
+    if (opening) {
+      closeStaticDropdowns();
+      $("chapter-popover").classList.add("hidden");
+    }
+    $("quit-popover").classList.toggle("hidden");
+  });
   $("btn-quit-cancel").addEventListener("click", () => $("quit-popover").classList.add("hidden"));
   $("btn-quit-confirm").addEventListener("click", async () => {
     $("quit-popover").classList.add("hidden");
@@ -1953,7 +2012,11 @@ function bindUI() {
       selectStageRelation(relPill.dataset.relPair, state.scene.in_scene || []);
       return;
     }
-    // Dismiss popovers on outside click
+    // Dismiss popovers and Map dropdowns on outside click
+    if (openMapDropdown && !ev.target.closest(".themed-dd[data-dd]")) {
+      openMapDropdown = null;
+      syncMapDropdownUI();
+    }
     if (!ev.target.closest(".chapter-picker-wrap")) $("chapter-popover").classList.add("hidden");
     if (!ev.target.closest(".quit-wrap")) $("quit-popover").classList.add("hidden");
   });
@@ -2005,6 +2068,8 @@ async function init() {
       onReconnect: async () => {
         try {
           await bootstrap();
+          clearCardCache();
+          resetPeekSig();
           lastPausedState = Boolean(state.player.paused);
           updateHeader();
           renderScrubberTicks();
@@ -2027,10 +2092,12 @@ async function init() {
         }
       },
       onTimeline: () => {
+        resetPeekSig();
         updateHeader();
         renderScrubberTicks();
         renderChapters();
         visibleOrder = renderStage(state.scene);
+        if (state.prefs.peek_enabled) refreshPeek();
         showToast("Timeline alignment updated live");
       },
       onStatus: (st) => {

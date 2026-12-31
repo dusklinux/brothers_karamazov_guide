@@ -43,6 +43,7 @@
 /* Curated dark-mode palettes (borrowed from storytold_learning_manual) */
 html[data-palette="woodland"] {
   --bg-canvas: #1f2922;
+  --bg-portrait: #18211b;
   --bg-card: #28352c;
   --bg-card-hover: #303f35;
   --bg-elevated: #314036;
@@ -60,6 +61,7 @@ html[data-palette="woodland"] {
 
 html[data-palette="ocean"] {
   --bg-canvas: #0f1920;
+  --bg-portrait: #0c151b;
   --bg-card: #16252f;
   --bg-card-hover: #1c2e3a;
   --bg-elevated: #1e313e;
@@ -73,22 +75,6 @@ html[data-palette="ocean"] {
   --accent-amber: #8ec9e7;
   --accent-amber-soft: rgba(142, 201, 231, 0.15);
   --accent-amber-glow: rgba(142, 201, 231, 0.25);
-}
-
-.palette-select {
-  height: 32px;
-  padding: 0 7px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-card);
-  border: 1px solid var(--border-hairline);
-  color: var(--text-secondary);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.palette-select:hover {
-  color: var(--text-primary);
-  border-color: var(--border-strong);
 }
 
 /* Zen Focus Mode (hide topbar + stage meta row; keep bottom progress bar & controls) */
@@ -229,7 +215,7 @@ kbd {
   font-size: 10.5px;
   font-weight: 500;
   color: var(--text-secondary);
-  background: #201d1a;
+  background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   border-bottom-width: 2px;
   border-radius: 4px;
@@ -240,7 +226,7 @@ code {
   font-family: var(--font-mono);
   font-size: 0.9em;
   color: var(--accent-amber);
-  background: rgba(212, 163, 89, 0.08);
+  background: color-mix(in srgb, var(--accent-amber) 10%, transparent);
   padding: 1px 5px;
   border-radius: 4px;
 }
@@ -267,7 +253,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   flex-direction: column;
   height: 100vh;
   background:
-    radial-gradient(ellipse 80% 55% at 50% 0%, rgba(212, 163, 89, 0.045), transparent 65%),
+    radial-gradient(ellipse 80% 55% at 50% 0%, color-mix(in srgb, var(--accent-amber) 6%, transparent), transparent 65%),
     var(--bg-canvas);
 }
 
@@ -338,9 +324,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 }
 
 .coverage-pill.is-aligned {
-  color: #b7d2b4;
-  border-color: rgba(126, 160, 122, 0.35);
-  background: rgba(126, 160, 122, 0.1);
+  color: color-mix(in srgb, var(--accent-sage) 75%, var(--text-primary));
+  border-color: color-mix(in srgb, var(--accent-sage) 38%, transparent);
+  background: color-mix(in srgb, var(--accent-sage) 12%, transparent);
 }
 
 .topbar-actions {
@@ -373,7 +359,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 .tool-btn.is-active {
   background: var(--accent-amber-soft);
   color: var(--accent-amber);
-  border-color: rgba(212, 163, 89, 0.48);
+  border-color: color-mix(in srgb, var(--accent-amber) 50%, transparent);
 }
 
 .tool-btn.icon-only {
@@ -449,9 +435,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   align-items: center;
   gap: 5px;
   font-size: 11px;
-  color: #e6cfa9;
-  background: rgba(212, 163, 89, 0.1);
-  border: 1px solid rgba(212, 163, 89, 0.3);
+  color: color-mix(in srgb, var(--accent-amber) 72%, var(--text-primary));
+  background: color-mix(in srgb, var(--accent-amber) 11%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-amber) 34%, transparent);
   padding: 3px 9px;
   border-radius: 999px;
   white-space: nowrap;
@@ -459,7 +445,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 }
 
 .location-pill:hover {
-  background: rgba(212, 163, 89, 0.2);
+  background: color-mix(in srgb, var(--accent-amber) 20%, transparent);
   border-color: var(--accent-amber);
 }
 
@@ -472,17 +458,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   display: block;
 }
 
-.main-area::-webkit-scrollbar,
-.chapter-list::-webkit-scrollbar,
-.atlas-body::-webkit-scrollbar {
-  width: 8px;
-}
-
-.main-area::-webkit-scrollbar-thumb,
-.chapter-list::-webkit-scrollbar-thumb,
-.atlas-body::-webkit-scrollbar-thumb {
-  background: #2f2a25;
-  border-radius: 4px;
+.main-area,
+.chapter-list,
+.atlas-body,
+.atlas-preview .preview-body,
+.peek-content {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 .stage-wrap {
@@ -643,8 +625,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 }
 
 .char-card.is-speaking {
-  border-color: rgba(212, 163, 89, 0.65);
-  box-shadow: 0 0 0 1px rgba(212, 163, 89, 0.25), 0 14px 36px rgba(0, 0, 0, 0.5), 0 0 28px var(--accent-amber-glow);
+  border-color: color-mix(in srgb, var(--accent-amber) 68%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--accent-amber) 28%, transparent),
+    0 14px 36px rgba(0, 0, 0, 0.5),
+    0 0 28px var(--accent-amber-glow);
 }
 
 .char-card.is-hero {
@@ -660,7 +645,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 .char-card.is-hero .portrait-frame::after {
   background:
     linear-gradient(to right, transparent 74%, var(--bg-card) 100%),
-    linear-gradient(to top, rgba(26, 24, 22, 0.35) 0%, transparent 18%);
+    linear-gradient(to top, color-mix(in srgb, var(--bg-card) 35%, transparent) 0%, transparent 18%);
 }
 
 /* 2-up cards: side-by-side split like Hero so full faces fit comfortably beside text */
@@ -720,7 +705,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(circle at 50% 44%, transparent 58%, rgba(20, 18, 16, 0.42) 100%),
+    radial-gradient(circle at 50% 44%, transparent 58%, color-mix(in srgb, var(--bg-portrait) 46%, transparent) 100%),
     linear-gradient(to top, var(--bg-card) 0%, transparent 16%);
 }
 
@@ -772,7 +757,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   padding: 3px 9px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--bg-canvas) 88%, transparent);
-  border: 1px solid rgba(212, 163, 89, 0.6);
+  border: 1px solid color-mix(in srgb, var(--accent-amber) 62%, transparent);
   color: var(--accent-amber);
   font-size: 10.5px;
   font-weight: 600;
@@ -808,11 +793,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   gap: 4px;
   position: relative;
   background:
-    radial-gradient(circle at 35% 30%, rgba(233, 225, 214, 0.09), rgba(20, 18, 16, 0.92) 72%);
-  border: 2px solid color-mix(in srgb, var(--circle-color, #b09662) 65%, #312c27);
+    radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--text-primary) 9%, transparent), color-mix(in srgb, var(--bg-portrait) 94%, transparent) 72%);
+  border: 2px solid color-mix(in srgb, var(--circle-color, var(--accent-amber)) 65%, var(--border-hairline));
   box-shadow:
-    inset 0 0 0 5px rgba(17, 16, 15, 0.72),
-    inset 0 0 0 6px color-mix(in srgb, var(--circle-color, #b09662) 38%, transparent),
+    inset 0 0 0 5px color-mix(in srgb, var(--bg-canvas) 72%, transparent),
+    inset 0 0 0 6px color-mix(in srgb, var(--circle-color, var(--accent-amber)) 38%, transparent),
     0 10px 28px rgba(0, 0, 0, 0.45);
 }
 
@@ -916,9 +901,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 .nick-pill {
   font-size: 11.5px;
   font-weight: 500;
-  color: #f0dfc4;
-  background: rgba(212, 163, 89, 0.11);
-  border: 1px solid rgba(212, 163, 89, 0.28);
+  color: color-mix(in srgb, var(--accent-amber) 55%, var(--text-primary));
+  background: color-mix(in srgb, var(--accent-amber) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-amber) 30%, transparent);
   padding: 2px 8px;
   border-radius: 999px;
 }
@@ -929,7 +914,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   font-style: italic;
   font-size: 13.5px;
   line-height: 1.42;
-  color: #dfd0b8;
+  color: color-mix(in srgb, var(--text-primary) 88%, var(--accent-amber));
   padding-left: 10px;
   border-left: 2px solid var(--circle-color, var(--accent-amber));
 }
@@ -961,7 +946,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 .inline-char-link {
   color: var(--text-secondary);
   text-decoration: underline;
-  text-decoration-color: rgba(212, 163, 89, 0.45);
+  text-decoration-color: color-mix(in srgb, var(--accent-amber) 48%, transparent);
   text-underline-offset: 2px;
   padding: 0;
   font-size: inherit;
@@ -1031,7 +1016,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   border-radius: 50%;
   overflow: hidden;
   background: var(--bg-portrait);
-  border: 1px solid color-mix(in srgb, var(--circle-color, #b09662) 60%, #312c27);
+  border: 1px solid color-mix(in srgb, var(--circle-color, var(--accent-amber)) 60%, var(--border-hairline));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1195,7 +1180,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 
 .peek-mode-btn:hover {
   color: var(--accent-amber);
-  border-color: rgba(212, 163, 89, 0.5);
+  border-color: color-mix(in srgb, var(--accent-amber) 52%, transparent);
 }
 
 .peek-bar.is-paragraph .peek-content {
@@ -1210,9 +1195,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 }
 
 .peek-mention {
-  color: #f4d29b;
+  color: color-mix(in srgb, var(--accent-amber) 76%, var(--text-primary));
   text-decoration: underline;
-  text-decoration-color: rgba(212, 163, 89, 0.72);
+  text-decoration-color: color-mix(in srgb, var(--accent-amber) 72%, transparent);
   text-underline-offset: 3px;
   font-size: inherit;
   font-family: inherit;
@@ -1315,7 +1300,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   position: relative;
   width: 100%;
   height: 6px;
-  background: #27231f;
+  background: color-mix(in srgb, var(--bg-elevated) 85%, var(--bg-canvas));
   border-radius: 999px;
 }
 
@@ -1326,7 +1311,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 .scrubber-coverage {
   position: absolute;
   inset: 0 auto 0 0;
-  background: rgba(126, 160, 122, 0.24);
+  background: color-mix(in srgb, var(--accent-sage) 24%, transparent);
   border-radius: 999px;
   width: 0%;
   pointer-events: none;
@@ -1335,7 +1320,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 .scrubber-fill {
   position: absolute;
   inset: 0 auto 0 0;
-  background: linear-gradient(90deg, #b6843f, var(--accent-amber));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent-amber) 72%, var(--bg-canvas)), var(--accent-amber));
   border-radius: 999px;
   width: 0%;
   pointer-events: none;
@@ -1352,12 +1337,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   top: 0;
   bottom: 0;
   width: 1px;
-  background: rgba(233, 225, 214, 0.2);
+  background: color-mix(in srgb, var(--text-primary) 20%, transparent);
 }
 
 .scrubber-tick.is-book {
   width: 2px;
-  background: rgba(212, 163, 89, 0.5);
+  background: color-mix(in srgb, var(--accent-amber) 50%, transparent);
 }
 
 .scrubber-highwater {
@@ -1365,7 +1350,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   top: -3px;
   bottom: -3px;
   width: 2px;
-  background: rgba(233, 225, 214, 0.55);
+  background: color-mix(in srgb, var(--text-primary) 55%, transparent);
   border-radius: 2px;
   pointer-events: none;
   left: 0%;
@@ -1375,8 +1360,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   position: absolute;
   top: -1px;
   bottom: -1px;
-  background: rgba(126, 160, 122, 0.55);
-  border: 1px solid rgba(126, 160, 122, 0.85);
+  background: color-mix(in srgb, var(--accent-sage) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-sage) 85%, transparent);
   border-radius: 4px;
   pointer-events: none;
 }
@@ -1386,8 +1371,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   top: 50%;
   width: 13px;
   height: 13px;
-  background: #f3e4cb;
-  border: 2px solid #2b2218;
+  background: color-mix(in srgb, var(--text-primary) 92%, var(--accent-amber));
+  border: 2px solid color-mix(in srgb, var(--bg-canvas) 82%, var(--accent-amber));
   border-radius: 50%;
   transform: translate(-50%, -50%);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
@@ -1439,6 +1424,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 }
 
 .chapter-picker-wrap {
+  position: relative;
   min-width: 0;
 }
 
@@ -1470,7 +1456,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 .ctrl-btn.is-active {
   background: var(--accent-amber-soft);
   color: var(--accent-amber);
-  border-color: rgba(212, 163, 89, 0.5);
+  border-color: color-mix(in srgb, var(--accent-amber) 50%, transparent);
 }
 
 .play-btn {
@@ -1478,13 +1464,17 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   height: 36px;
   padding: 0;
   border-radius: 50%;
-  background: linear-gradient(145deg, #e0b26c, #bc883f);
-  color: #16120e;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--accent-amber) 88%, var(--text-primary)),
+    color-mix(in srgb, var(--accent-amber) 78%, var(--bg-canvas))
+  );
+  color: var(--bg-canvas);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   line-height: 0;
-  box-shadow: 0 4px 14px rgba(212, 163, 89, 0.25);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent-amber) 26%, transparent);
   transition: transform 120ms ease, filter 120ms ease;
 }
 
@@ -1509,26 +1499,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   justify-content: center;
 }
 
-.chapter-picker-wrap {
-  position: relative;
-}
-
 .chapter-btn-text {
   max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.speed-select {
-  height: 32px;
-  padding: 0 8px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-card);
-  border: 1px solid var(--border-hairline);
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  cursor: pointer;
 }
 
 .volume-wrap {
@@ -1618,7 +1592,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 
 .btn-subtle:hover {
   color: var(--accent-amber);
-  border-color: rgba(212, 163, 89, 0.5);
+  border-color: color-mix(in srgb, var(--accent-amber) 50%, transparent);
 }
 
 .btn-danger {
@@ -1633,12 +1607,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 
 .btn-amber {
   background: var(--accent-amber-soft);
-  border: 1px solid rgba(212, 163, 89, 0.5);
+  border: 1px solid color-mix(in srgb, var(--accent-amber) 50%, transparent);
   color: var(--accent-amber);
 }
 
 .btn-amber:hover {
-  background: rgba(212, 163, 89, 0.25);
+  background: color-mix(in srgb, var(--accent-amber) 25%, transparent);
 }
 
 .chapter-popover {
@@ -1740,28 +1714,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   z-index: 90;
 }
 
-.atlas-header {
-  padding: 16px 18px 12px;
-  border-bottom: 1px solid var(--border-soft);
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.atlas-title {
-  margin: 0;
-  font-family: var(--font-serif);
-  font-size: 20px;
-  color: var(--text-primary);
-}
-
-.atlas-subtitle {
-  margin: 2px 0 0;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
 .atlas-search-wrap {
   position: relative;
   padding: 12px 18px 8px;
@@ -1813,7 +1765,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 .atlas-tab.is-active {
   background: var(--accent-amber-soft);
   color: var(--accent-amber);
-  border-color: rgba(212, 163, 89, 0.55);
+  border-color: color-mix(in srgb, var(--accent-amber) 55%, transparent);
 }
 
 .atlas-body {
@@ -1849,7 +1801,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   border-radius: 8px;
   overflow: hidden;
   background: var(--bg-portrait);
-  border: 1px solid color-mix(in srgb, var(--circle-color, #b09662) 55%, #312c27);
+  border: 1px solid color-mix(in srgb, var(--circle-color, var(--accent-amber)) 55%, var(--border-hairline));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1880,7 +1832,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 
 .atlas-row-nicks {
   font-size: 11.5px;
-  color: #e6cfa9;
+  color: color-mix(in srgb, var(--accent-amber) 60%, var(--text-primary));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2104,6 +2056,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 }
 
 @media (max-width: 960px) {
+  .app-shell {
+    --dock-h: 118px;
+  }
   .char-card.is-hero {
     flex-direction: column;
   }
@@ -2280,19 +2235,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 .kind-social { --rel-color: var(--rel-social); }
 
 /* Atlas Drawer Relationship Map */
-.map-controls {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-
-.map-filter-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
 .map-chip {
   padding: 3px 9px;
   border-radius: 999px;
@@ -2327,47 +2269,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   width: 100%;
   height: auto;
   display: block;
-}
-
-.map-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.map-focus-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  text-align: left;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-hairline);
-  background: var(--bg-card);
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-.map-focus-title:hover {
-  border-color: var(--accent-amber);
-}
-
-.map-focus-title strong {
-  display: block;
-  font-family: var(--font-serif);
-  font-size: 14.5px;
-}
-
-.map-focus-title small {
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
-.map-conn-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
 }
 
 .map-conn-row {
@@ -2463,7 +2364,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 }
 
 .map-node.is-nbr .node-dot {
-  stroke: #f5eee3;
+  stroke: var(--text-primary);
   stroke-width: 1.4;
 }
 
@@ -2474,19 +2375,18 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 }
 
 .map-node.is-focus text {
-  fill: #fff8ee;
+  fill: color-mix(in srgb, var(--text-primary) 92%, #ffffff);
   font-weight: 700;
   font-size: 11.5px;
 }
 
 .atlas-preview {
   position: fixed;
-  top: 50%;
-  left: clamp(20px, 3vw, 48px);
-  transform: translateY(-50%);
-  width: min(calc(100vw - 590px), 520px);
-  max-height: calc(100vh - 48px);
-  overflow-y: auto;
+  top: 16px;
+  bottom: 16px;
+  left: 16px;
+  width: min(calc(100vw - 556px), 520px);
+  overflow: hidden;
   background: color-mix(in srgb, var(--bg-card) 96%, transparent);
   border: 1px solid var(--border-strong);
   border-top: 3px solid var(--circle-color, var(--accent-amber));
@@ -2570,31 +2470,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   color: var(--text-muted);
 }
 
-.preview-rel-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.preview-rel-chip {
-  padding: 3px 8px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--rel-color, var(--accent-amber)) 38%, transparent);
-  background: color-mix(in srgb, var(--rel-color, var(--accent-amber)) 12%, var(--bg-subtle));
-  color: var(--text-primary);
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.preview-rel-chip span {
-  color: var(--text-secondary);
-}
-
-.preview-rel-chip:hover {
-  border-color: var(--rel-color, var(--accent-amber));
-  background: color-mix(in srgb, var(--rel-color, var(--accent-amber)) 22%, var(--bg-subtle));
-}
-
 .preview-actions {
   margin-top: 4px;
   display: flex;
@@ -2609,38 +2484,27 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 
 /* Locked-node vs peek-hover states on Map */
 .map-node.is-locked .node-dot {
-  stroke: #d4a359;
+  stroke: var(--accent-amber);
   stroke-width: 2.6;
   transform: scale(1.36);
 }
 
 .map-node.is-peek-hover .node-dot {
-  stroke: #f5eee3;
+  stroke: var(--text-primary);
   stroke-width: 2;
   transform: scale(1.22);
 }
 
 .map-node.is-peek-hover text {
-  fill: #f5eee3;
+  fill: var(--text-primary);
   font-weight: 600;
-}
-
-.map-detail-head {
-  display: flex;
-  align-items: stretch;
-  gap: 6px;
-}
-
-.map-detail-head .map-focus-title {
-  flex: 1;
-  min-width: 0;
 }
 
 .map-unlock-btn {
   flex-shrink: 0;
   padding: 0 11px;
   border-radius: var(--radius-sm);
-  border: 1px solid rgba(212, 163, 89, 0.55);
+  border: 1px solid color-mix(in srgb, var(--accent-amber) 55%, transparent);
   background: color-mix(in srgb, var(--accent-amber) 14%, var(--bg-card));
   color: var(--accent-amber);
   font-size: 11px;
@@ -2653,7 +2517,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 }
 
 .preview-mode-pill.is-locked {
-  border-color: rgba(212, 163, 89, 0.65);
+  border-color: color-mix(in srgb, var(--accent-amber) 65%, transparent);
   color: var(--accent-amber);
   background: color-mix(in srgb, var(--accent-amber) 16%, var(--bg-canvas));
 }
@@ -2674,12 +2538,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   height: 0;
   margin-right: 5px;
   vertical-align: middle;
-}
-
-.map-circle-chip.is-active,
-.map-circle-chip:hover:not(:disabled) {
-  border-color: var(--cir, var(--accent-amber));
-  background: color-mix(in srgb, var(--cir, var(--accent-amber)) 18%, var(--bg-card));
 }
 
 .map-legend {
@@ -2755,7 +2613,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  border: 1.5px dashed #f4d29b;
+  border: 1.5px dashed color-mix(in srgb, var(--accent-amber) 72%, var(--text-primary));
 }
 
 /* ==========================================================================
@@ -2766,15 +2624,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   width: min(650px, 56vw);
 }
 
-.atlas-drawer.is-map-mode .atlas-header {
-  padding: 10px 16px 8px;
-}
-
-.atlas-drawer.is-map-mode .atlas-title {
-  font-size: 17px;
-}
-
-.atlas-drawer.is-map-mode .atlas-subtitle,
 .atlas-drawer.is-map-mode .atlas-search-wrap {
   display: none;
 }
@@ -2801,22 +2650,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   flex-shrink: 0;
 }
 
-.map-select {
-  height: 26px;
-  padding: 0 7px;
-  border-radius: 6px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-card);
-  color: var(--text-primary);
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.map-select:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
 .map-count-pill {
   margin-left: auto;
   font-size: 10.5px;
@@ -2839,15 +2672,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   height: 100%;
 }
 
-/* Compact horizontal preview card utilizing full left viewport height */
-.atlas-preview {
-  left: 16px;
-  top: 16px;
-  bottom: 16px;
-  transform: none;
-  width: min(calc(100vw - 556px), 520px);
-  max-height: none;
-  overflow: hidden;
+.map-scene-empty {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
 }
 
 .atlas-preview.is-map-mode {
@@ -2917,97 +2751,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   .atlas-drawer.is-map-mode {
     width: min(560px, 94vw);
   }
-  .atlas-preview {
+  .atlas-preview,
+  .atlas-preview.is-map-mode {
     width: calc(100vw - 592px);
-  }
-}
-
-/* ==========================================================================
-   Theme-Synced Select Dropdowns (Ember / Woodland / Ocean)
-   ========================================================================== */
-
-select {
-  color-scheme: dark;
-  accent-color: var(--accent-amber);
-}
-
-select option {
-  background-color: var(--bg-card);
-  color: var(--text-primary);
-}
-
-select option:checked,
-select option:hover,
-select option:focus {
-  background: var(--accent-amber-soft) linear-gradient(0deg, var(--accent-amber-soft), var(--accent-amber-soft));
-  color: var(--accent-amber);
-}
-
-@supports (appearance: base-select) {
-  select,
-  ::picker(select) {
-    appearance: base-select;
-  }
-
-  select {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding-right: 8px;
-  }
-
-  select::picker-icon {
-    color: var(--text-muted);
-    font-size: 10px;
-    transition: transform 150ms ease, color 150ms ease;
-  }
-
-  select:open::picker-icon {
-    color: var(--accent-amber);
-    transform: rotate(180deg);
-  }
-
-  ::picker(select) {
-    margin-top: 4px;
-    padding: 4px;
-    border-radius: var(--radius-sm);
-    background: var(--bg-elevated);
-    border: 1px solid var(--border-strong);
-    box-shadow: var(--shadow-lg);
-    color: var(--text-primary);
-    min-width: anchor-size(width);
-  }
-
-  select option {
-    padding: 6px 10px;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--text-secondary);
-    font-size: 12px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    transition: background 110ms ease, color 110ms ease;
-  }
-
-  select option:hover,
-  select option:focus-visible {
-    background: color-mix(in srgb, var(--accent-amber) 18%, var(--bg-card));
-    color: var(--text-primary);
-    outline: none;
-  }
-
-  select option:checked {
-    background: var(--accent-amber-soft);
-    color: var(--accent-amber);
-    font-weight: 600;
-  }
-
-  select option::checkmark {
-    color: var(--accent-amber);
-    font-size: 11px;
   }
 }
 
@@ -3218,7 +2964,13 @@ select option:focus {
   }
 }
 
-/* Keep the full 2-card stage comfortable on 720p vertical height */
+@media (max-width: 1050px) {
+  .coverage-pill {
+    display: none;
+  }
+}
+
+/* Keep the full 2/3/4-card stage comfortable on 720p vertical height */
 @media (max-height: 780px) {
   .main-area {
     padding: 10px 18px 8px;
@@ -3235,5 +2987,22 @@ select option:focus {
 
   .stage-grid[data-count="2"] .portrait-frame {
     width: clamp(165px, 19vw, 230px);
+  }
+
+  .stage-grid[data-count="3"] .portrait-frame {
+    max-height: 190px;
+  }
+
+  .stage-grid[data-count="4"] {
+    gap: 12px;
+  }
+
+  .stage-grid[data-count="4"] .portrait-frame {
+    width: clamp(120px, 13vw, 155px);
+  }
+
+  .stage-grid[data-count="4"] .card-body {
+    padding: 9px 12px;
+    gap: 5px;
   }
 }

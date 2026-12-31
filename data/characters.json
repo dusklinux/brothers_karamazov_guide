@@ -1018,7 +1018,7 @@
       "connections": [
         "Former suitor of Grushenka (5 years ago)"
       ],
-      "portrait": null,
+      "portrait": "portraits/polish_officer.jpg",
       "initials": "PO",
       "priority": 28,
       "match": {
@@ -1304,7 +1304,7 @@
       "connections": [
         "Fellow novice attending Elder Zosima"
       ],
-      "portrait": null,
+      "portrait": "portraits/porfiry.jpg",
       "initials": "Po",
       "priority": 30,
       "match": {
@@ -1369,7 +1369,7 @@
       "connections": [
         "Visiting monk observing Zosima & Ferapont"
       ],
-      "portrait": null,
+      "portrait": "portraits/obdorsk_monk.jpg",
       "initials": "Ob",
       "priority": 40,
       "match": {
@@ -1443,7 +1443,7 @@
       "connections": [
         "Late older brother of Elder Zosima"
       ],
-      "portrait": null,
+      "portrait": "portraits/markel.jpg",
       "initials": "Ma",
       "priority": 32,
       "match": {
@@ -1473,7 +1473,7 @@
       "connections": [
         "Former orderly of young Zosima"
       ],
-      "portrait": null,
+      "portrait": "portraits/afanasy.jpg",
       "initials": "Af",
       "priority": 28,
       "match": {
@@ -1508,7 +1508,7 @@
         "Peasant pilgrim visiting Elder Zosima",
         "Mother of Vasenka (Vasya)"
       ],
-      "portrait": null,
+      "portrait": "portraits/prokhorovna.jpg",
       "initials": "Pr",
       "priority": 30,
       "match": {
@@ -1559,7 +1559,6 @@
           "Captain Snegiryov",
           "Staff-Captain Snegiryov",
           "Snegiryov",
-          "Snegiryova",
           "staff-captain"
         ],
         "first": [
@@ -1632,7 +1631,7 @@
         "Elder daughter of Captain Snegiryov",
         "Sister of Ilyusha & Nina"
       ],
-      "portrait": null,
+      "portrait": "portraits/varvara.jpg",
       "initials": "VN",
       "priority": 42,
       "match": {
@@ -1668,7 +1667,7 @@
         "Younger daughter of Captain Snegiryov",
         "Sister of Ilyusha & Varvara"
       ],
-      "portrait": null,
+      "portrait": "portraits/nina.jpg",
       "initials": "NN",
       "priority": 42,
       "match": {
@@ -1786,7 +1785,7 @@
       "connections": [
         "Widowed mother of Kolya Krasotkin"
       ],
-      "portrait": null,
+      "portrait": "portraits/anna_krasotkina.jpg",
       "initials": "AK",
       "priority": 36,
       "match": {
@@ -3030,7 +3029,7 @@
           "a_to_b": "Turns to for money",
           "b_to_a": "Elderly merchant",
           "label": "Money plea",
-          "context": "Dmitri turns desperately to Grushenka's secretive elderly patron Samsonov when scrambling for money."
+          "context": "Dmitry turns desperately to Grushenka's secretive elderly patron Samsonov when scrambling for money."
         }
       ]
     },
@@ -3058,7 +3057,7 @@
           "a_to_b": "Philosophical debate",
           "b_to_a": "Learned opponent",
           "label": "Church & state debate",
-          "context": "Father Paissy engages Ivan on church-and-state philosophy during the monastery visit."
+          "context": "Father Paisy engages Ivan on church-and-state philosophy during the monastery visit."
         }
       ]
     },

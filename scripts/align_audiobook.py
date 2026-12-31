@@ -63,14 +63,15 @@ _SUP_RE = re.compile(r"<sup[^>]*>.*?</sup>", re.S | re.I)
 _NOTE_LINK_RE = re.compile(
     r"<a\b(?![^>]*href=[\"'][^\"']*(?:toc|contents)[^\"']*[\"'])"
     r"[^>]*(?:noteref|footnote|endnote|\bfn\w*|href=[\"'][^\"']*(?:#|note|foot|end)[^\"']*[\"'])[^>]*>"
-    r"(?:\s|&nbsp;|&#160;|<[^>]+>)*[\[\(\*]?\d{1,3}[\]\)]?(?:\s|&nbsp;|&#160;|</[^>]+>)*</a>",
+    r"(?:\s|&nbsp;|&#160;|<[^>]+>)*[\[\(\*]?(?:fn\s*)?\d{1,3}(?:\s*,\s*(?:fn\s*)?\d{1,3})*[\]\)]?(?:\s|&nbsp;|&#160;|</[^>]+>)*</a>",
     re.S | re.I,
 )
 _NOTE_SPAN_RE = re.compile(
     r"<span\b[^>]*(?:noteref|footnote|endnote|fnref|super|\bsup\b)[^>]*>"
-    r"(?:\s|&nbsp;|&#160;)*[\[\(\*]?\d{1,3}[\]\)]?(?:\s|&nbsp;|&#160;)*</span>",
+    r"(?:\s|&nbsp;|&#160;)*[\[\(\*]?(?:fn\s*)?\d{1,3}(?:\s*,\s*(?:fn\s*)?\d{1,3})*[\]\)]?(?:\s|&nbsp;|&#160;)*</span>",
     re.S | re.I,
 )
+_BARE_FN_RE = re.compile(r"(?:\b\d{1,3}\s*,\s*fn\d{1,3}\b|\bfn\d{1,3}\b)", re.I)
 _TAG_RE = re.compile(r"<[^>]+>")
 _TOKEN_RE = re.compile(r"[A-Za-zÀ-ÿ0-9]+(?:['’][A-Za-zÀ-ÿ]+)?")
 _SENT_SPLIT_RE = re.compile(r"(?<=[.!?…])(?:[’”\"'\)\]]+)?\s+(?=[‘“\"'A-Z])")
@@ -95,12 +96,12 @@ def _is_apostrophe(text: str, idx: int) -> bool:
 
 
 def _extract_quote_spans(
-    text: str, starts_in_quote: bool
-) -> tuple[list[tuple[int, int]], bool]:
+    text: str, open_quote_char: str | None
+) -> tuple[list[tuple[int, int]], str | None]:
     """Apostrophe-aware British (‘…’) and double (“…”) dialogue quote span scanner."""
     spans: list[tuple[int, int]] = []
-    q_char: str | None = "‘" if starts_in_quote else None
-    q_start = 0 if starts_in_quote else -1
+    q_char: str | None = open_quote_char
+    q_start = 0 if open_quote_char is not None else -1
     for idx, ch in enumerate(text):
         if q_char is None:
             if ch in ("‘", "“", '"'):
@@ -122,8 +123,8 @@ def _extract_quote_spans(
             q_start = -1
     if q_char is not None and q_start >= 0:
         spans.append((q_start, len(text)))
-        return spans, q_char in ("‘", "“")
-    return spans, False
+        return spans, q_char if q_char in ("‘", "“") else None
+    return spans, None
 
 
 def _unquoted_text(text: str, quote_ranges: tuple[tuple[int, int], ...]) -> str:
@@ -164,6 +165,14 @@ _SPEECH_VERB_RE = re.compile(
     r"inquired|enquired|yelled|screamed|roared|hissed|stammered|faltered|"
     r"mumbled|chuckled|interposed|urged|begged|admitted|confessed|"
     r"announced|pronounced|uttered|quoted|recited|concluded)\b",
+    re.I,
+)
+_STRICT_SPEECH_VERB_RE = re.compile(
+    r"\b(?:said|asked|replied|answered|cried|shouted|whispered|muttered|murmured|"
+    r"exclaimed|interrupted|spoke|demanded|pleaded|snapped|growled|remarked|"
+    r"retorted|blurted|wailed|groaned|insisted|protested|objected|inquired|"
+    r"enquired|yelled|screamed|roared|hissed|stammered|faltered|mumbled|"
+    r"chuckled|interposed|urged|begged)\b",
     re.I,
 )
 
@@ -330,6 +339,8 @@ def _clean_html_fragment(frag: str, *, strip_note_links: bool = True) -> str:
     frag = re.sub(r"<br\s*/?>", " ", frag, flags=re.I)
     frag = _TAG_RE.sub("", frag)
     frag = html.unescape(frag)
+    if strip_note_links:
+        frag = _BARE_FN_RE.sub("", frag)
     return re.sub(r"[ \t\r\n\u00a0]+", " ", frag).strip()
 
 
@@ -351,7 +362,7 @@ def _map_paragraph_words(
                 mapped.append(clean_base + ci)
                 ci += 1
                 continue
-            if lt.isdigit():
+            if lt.isdigit() or (lt.startswith("fn") and lt[2:].isdigit()):
                 mapped.append(clean_base + ci)
                 continue
             found = -1
@@ -409,7 +420,7 @@ def parse_epub(epub_path: Path) -> ParsedNovel:
 
             cur_ch: ChapterMeta | None = None
             pending_ch_num = 0
-            in_open_quote = False
+            open_quote_char: str | None = None
 
             if book_idx == 0:
                 book.title = "From the Author"
@@ -458,7 +469,7 @@ def parse_epub(epub_path: Path) -> ParsedNovel:
                     chapters.append(cur_ch)
                     next_ch_id += 1
                     pending_ch_num = 0
-                    in_open_quote = False
+                    open_quote_char = None
                     continue
 
                 # Ensure chapter exists for narrative paragraphs
@@ -488,13 +499,14 @@ def parse_epub(epub_path: Path) -> ParsedNovel:
                         )
                     )
                     next_para_idx += 1
-                    in_open_quote = False
+                    open_quote_char = None
                     continue
 
                 # Apostrophe-aware quote span tracking (McDuff uses British ‘…’ single quotes)
                 starts_quote = inner.startswith(("‘", "“", '"'))
-                is_cont_quote = in_open_quote and starts_quote
-                para_q_spans, in_open_quote = _extract_quote_spans(inner, is_cont_quote)
+                is_cont_quote = open_quote_char is not None and starts_quote
+                cont_char = open_quote_char if is_cont_quote else None
+                para_q_spans, open_quote_char = _extract_quote_spans(inner, cont_char)
                 q_ratio = _dialogue_quote_ratio(inner, para_q_spans)
 
                 is_time_jump = bool(_TIME_JUMP_RE.match(inner))
@@ -580,6 +592,15 @@ def parse_epub(epub_path: Path) -> ParsedNovel:
             if cur_ch is not None and cur_ch.word_end == 0:
                 cur_ch.word_end = len(norm_words)
             book.word_end = len(norm_words)
+
+    # Disambiguate colliding subsection chapter_num values (e.g. Book VI) without touching other books
+    chs_by_book: dict[int, list[ChapterMeta]] = defaultdict(list)
+    for ch in chapters:
+        chs_by_book[ch.book_idx].append(ch)
+    for b_chs in chs_by_book.values():
+        if len({c.chapter_num for c in b_chs}) < len(b_chs):
+            for seq_num, ch in enumerate(b_chs, start=1):
+                ch.chapter_num = seq_num
 
     legacy_to_clean.append(len(norm_words))
     return ParsedNovel(
@@ -756,13 +777,52 @@ def _score_local(
     return norm_score, hits, max(0, first_r)
 
 
+def _discover_gpu_bdf(vendor_hex: str) -> str | None:
+    """Discover a display/3D PCI GPU BDF by sysfs vendor ID (e.g. 0x10de NVIDIA, 0x8086 Intel)."""
+    pci_root = Path("/sys/bus/pci/devices")
+    if not pci_root.is_dir():
+        return None
+    want = vendor_hex.lower()
+    try:
+        for dev in sorted(pci_root.iterdir()):
+            try:
+                cls = (dev / "class").read_text(encoding="ascii").strip().lower()
+                if not (cls.startswith("0x0300") or cls.startswith("0x0302")):
+                    continue
+                vend = (dev / "vendor").read_text(encoding="ascii").strip().lower()
+                if vend == want:
+                    return dev.name
+            except OSError:
+                continue
+    except OSError:
+        return None
+    return None
+
+
+def _discover_dusky_worker() -> tuple[Path, Path, Path]:
+    """Locate dusky_worker via KARAMAZOV_DUSKY_WORKER, PATH, or default user install."""
+    env_bin = os.environ.get("KARAMAZOV_DUSKY_WORKER")
+    candidates: list[Path] = []
+    if env_bin:
+        candidates.append(Path(env_bin).expanduser())
+    which_bin = shutil.which("dusky_worker")
+    if which_bin:
+        candidates.append(Path(which_bin))
+    candidates.append(Path.home() / "contained_apps" / "uv" / "dusky_stt" / "dusky_worker")
+    for cand in candidates:
+        if cand.is_file():
+            resolved = cand.resolve()
+            app_dir = resolved.parent
+            return app_dir, resolved, app_dir / "config.json"
+    default_dir = Path.home() / "contained_apps" / "uv" / "dusky_stt"
+    return default_dir, default_dir / "dusky_worker", default_dir / "config.json"
+
+
 class DuskyWorkerClient:
-    """Persistent warm dusky_worker client prioritizing NVIDIA RTX Vulkan via scoped temp ICDs."""
+    """Persistent warm dusky_worker client prioritizing NVIDIA Vulkan via scoped temp ICDs."""
 
     def __init__(self, prefer_gpu: str = "nvidia") -> None:
-        self.app_dir = Path.home() / "contained_apps" / "uv" / "dusky_stt"
-        self.worker_bin = self.app_dir / "dusky_worker"
-        self.config_path = self.app_dir / "config.json"
+        self.app_dir, self.worker_bin, self.config_path = _discover_dusky_worker()
         self._td: tempfile.TemporaryDirectory[str] | None = None
         self._proc: subprocess.Popen[bytes] | None = None
         self._sock: socket.socket | None = None
@@ -779,23 +839,40 @@ class DuskyWorkerClient:
         env.pop("VK_ICD_FILENAMES", None)
 
         attempts: list[tuple[str, list[str], dict[str, str]]] = []
-        nv_icd_src = Path("/usr/share/vulkan/icd.d/nvidia_icd.json_inactive")
-        nv_egl_src = Path("/usr/share/glvnd/egl_vendor.d/10_nvidia.json_inactive")
+        nv_bdf = _discover_gpu_bdf("0x10de")
+        intel_bdf = _discover_gpu_bdf("0x8086")
+        amd_bdf = _discover_gpu_bdf("0x1002")
 
-        if self.prefer_gpu in ("auto", "nvidia") and nv_icd_src.is_file() and nv_egl_src.is_file():
-            nv_icd = Path(self._td.name) / "nvidia_icd.json"
-            nv_egl = Path(self._td.name) / "10_nvidia.json"
-            shutil.copy2(nv_icd_src, nv_icd)
-            shutil.copy2(nv_egl_src, nv_egl)
-            nv_env = dict(env)
-            nv_env["VK_DRIVER_FILES"] = str(nv_icd)
-            nv_env["__EGL_VENDOR_LIBRARY_FILENAMES"] = str(nv_egl)
-            nv_env["__NV_PRIME_RENDER_OFFLOAD"] = "1"
-            attempts.append(
-                ("NVIDIA Vulkan", ["--backend", "gpu", "--gpu-device", "0000:01:00.0"], nv_env)
-            )
+        nv_icd_inactive = Path("/usr/share/vulkan/icd.d/nvidia_icd.json_inactive")
+        nv_egl_inactive = Path("/usr/share/glvnd/egl_vendor.d/10_nvidia.json_inactive")
+        nv_icd_active = Path("/usr/share/vulkan/icd.d/nvidia_icd.json")
+        nv_egl_active = Path("/usr/share/glvnd/egl_vendor.d/10_nvidia.json")
+
+        if self.prefer_gpu in ("auto", "nvidia"):
+            nv_args = ["--backend", "gpu", *(["--gpu-device", nv_bdf] if nv_bdf else [])]
+            if nv_icd_inactive.is_file() and nv_egl_inactive.is_file():
+                # Preserve RTD3/D3cold on hybrid laptops using scoped temporary vendor manifests.
+                nv_icd = Path(self._td.name) / "nvidia_icd.json"
+                nv_egl = Path(self._td.name) / "10_nvidia.json"
+                shutil.copy2(nv_icd_inactive, nv_icd)
+                shutil.copy2(nv_egl_inactive, nv_egl)
+                nv_env = dict(env)
+                nv_env["VK_DRIVER_FILES"] = str(nv_icd)
+                nv_env["__EGL_VENDOR_LIBRARY_FILENAMES"] = str(nv_egl)
+                nv_env["__NV_PRIME_RENDER_OFFLOAD"] = "1"
+                attempts.append(("NVIDIA Vulkan", nv_args, nv_env))
+            elif nv_icd_active.is_file():
+                nv_env = dict(env)
+                nv_env["VK_DRIVER_FILES"] = str(nv_icd_active)
+                if nv_egl_active.is_file():
+                    nv_env["__EGL_VENDOR_LIBRARY_FILENAMES"] = str(nv_egl_active)
+                nv_env["__NV_PRIME_RENDER_OFFLOAD"] = "1"
+                attempts.append(("NVIDIA Vulkan", nv_args, nv_env))
+
         if self.prefer_gpu in ("auto", "nvidia", "intel"):
-            attempts.append(("Intel/Default Vulkan", ["--backend", "gpu", "--gpu-device", "0000:00:02.0"], env))
+            igpu_bdf = intel_bdf or amd_bdf
+            igpu_args = ["--backend", "gpu", *(["--gpu-device", igpu_bdf] if igpu_bdf else [])]
+            attempts.append(("Integrated/Default Vulkan", igpu_args, env))
         attempts.append(("CPU", ["--backend", "cpu"], env))
 
         last_err = ""
@@ -910,9 +987,11 @@ class DuskyWorkerClient:
             self._td = None
 
 
-def _extract_pcm_clip(m4b: Path, t_sec: float, dur_sec: float, out_path: Path) -> bool:
+def _extract_pcm_clip(
+    m4b: Path, t_sec: float, dur_sec: float, out_path: Path, ffmpeg_bin: str = "ffmpeg"
+) -> bool:
     cmd = [
-        "ffmpeg", "-y", "-v", "error",
+        ffmpeg_bin, "-y", "-v", "error",
         "-ss", f"{max(0.0, t_sec):.3f}",
         "-t", f"{dur_sec:.3f}",
         "-i", str(m4b),
@@ -923,9 +1002,9 @@ def _extract_pcm_clip(m4b: Path, t_sec: float, dur_sec: float, out_path: Path) -
     return r.returncode == 0 and out_path.is_file() and out_path.stat().st_size > 1600
 
 
-def _probe_duration(m4b: Path) -> float:
+def _probe_duration(m4b: Path, ffprobe_bin: str = "ffprobe") -> float:
     r = subprocess.run(
-        ["ffprobe", "-v", "quiet", "-show_entries", "format=duration", "-of", "csv=p=0", str(m4b)],
+        [ffprobe_bin, "-v", "quiet", "-show_entries", "format=duration", "-of", "csv=p=0", str(m4b)],
         capture_output=True, text=True, check=True,
     )
     return float(r.stdout.strip())
@@ -1151,7 +1230,11 @@ def _resolve_location(
             return loc_id, None, 0
 
     for loc_id, pat in _LOCATION_TIER_B:
-        if loc_id == "snegiryov_cottage" and current_loc == "grushenka_cottage":
+        if loc_id == "snegiryov_cottage" and current_loc in (
+            "grushenka_cottage",
+            "town_tavern",
+            "country_road",
+        ):
             continue
         if _has_arrival_match(text, pat):
             if loc_id == current_loc:
@@ -1222,7 +1305,13 @@ class CharacterSceneCompiler:
         tok_matches = list(_TOKEN_RE.finditer(text))
         if not tok_matches:
             return []
-        tok_norms = [norm_word(m.group(0)) for m in tok_matches]
+        tok_norms: list[str] = []
+        tok_is_poss: list[bool] = []
+        for m in tok_matches:
+            raw_tok = m.group(0)
+            is_poss = len(raw_tok) > 2 and raw_tok.endswith(("'s", "’s", "'S", "’S"))
+            tok_is_poss.append(is_poss)
+            tok_norms.append(norm_word(raw_tok[:-2] if is_poss else raw_tok))
 
         def _in_quote(pos: int) -> bool:
             return any(qs <= pos < qe for qs, qe in quote_ranges)
@@ -1270,7 +1359,8 @@ class CharacterSceneCompiler:
             chosen = self._disambiguate(rules, matched_toks, chapter_bindings, in_scene)
             if chosen is not None:
                 st = tok_matches[i].start()
-                en = tok_matches[i + matched_len - 1].end()
+                last_idx = i + matched_len - 1
+                en = tok_matches[last_idx].end() - (2 if tok_is_poss[last_idx] else 0)
                 if chosen.kind == "strong":
                     if len(matched_toks) >= 2 and matched_toks[0] not in (
                         "father", "elder", "madame", "mrs", "mr", "pan",
@@ -1415,12 +1505,14 @@ class CharacterSceneCompiler:
                 dialogue_para_streak = 0
 
             # Dual mode: expository/backstory vs dramatic scene
+            has_strict_speech = bool(_STRICT_SPEECH_VERB_RE.search(para_unquoted))
             if para.book_idx == 0:
                 is_backstory = True
             elif para.book_idx == 1:
                 is_backstory = not (
-                    dialogue_para_streak >= 2
-                    or (para.quoted_ratio >= 0.25 and bool(_SPEECH_VERB_RE.search(para_unquoted)))
+                    dialogue_para_streak >= 3
+                    or (dialogue_para_streak >= 2 and has_strict_speech)
+                    or (para.quoted_ratio >= 0.45 and has_strict_speech)
                 )
             else:
                 is_backstory = (
@@ -1543,7 +1635,10 @@ class CharacterSceneCompiler:
                     if tagged_in_scene:
                         speaking = [tagged_in_scene[0]]
                         last_speaker = tagged_in_scene[0]
-                    elif narr_in_scene:
+                    elif narr_in_scene and (
+                        (para.quoted_ratio >= 0.25 and has_strict_speech)
+                        or para.quoted_ratio >= 0.55
+                    ):
                         speaking = [narr_in_scene[0]]
                         last_speaker = narr_in_scene[0]
                     elif not para.is_continuation_quote and len(in_scene) == 2 and last_speaker in in_scene:
@@ -1770,13 +1865,13 @@ def _repair_outliers(anchors: list[tuple[float, int, float]]) -> list[tuple[floa
 def _remap_anchors_if_legacy(
     novel: ParsedNovel,
     rows: list[tuple],
-) -> list[tuple[float, int, float]]:
+) -> tuple[list[tuple[float, int, float]], bool]:
     """Remap pre-footnote-strip anchor word indices to clean word space with zero cumulative drift."""
     raw = [(float(r[0]), int(r[1]), float(r[2])) for r in rows]
     l2c = novel.legacy_to_clean
     n_clean = len(novel.norm_words)
     if not raw or len(l2c) <= n_clean + 1:
-        return raw
+        return raw, False
 
     needs_remap = any(w > n_clean for _, w, _ in raw)
     if not needs_remap:
@@ -1800,7 +1895,7 @@ def _remap_anchors_if_legacy(
         needs_remap = checked > 0 and map_hits > raw_hits
 
     if not needs_remap:
-        return raw
+        return raw, False
 
     max_idx = len(l2c) - 1
     remapped = [(t, l2c[max(0, min(w, max_idx))], sc) for t, w, sc in raw]
@@ -1809,7 +1904,7 @@ def _remap_anchors_if_legacy(
         f"(max_w {max(w for _, w, _ in raw)}->{max(w for _, w, _ in remapped)}, zero drift)",
         flush=True,
     )
-    return remapped
+    return remapped, True
 
 
 def compile_and_commit(
@@ -1823,7 +1918,18 @@ def compile_and_commit(
     rows = conn.execute(
         "SELECT t_sec, word_idx, score, transcript FROM anchors WHERE status = 'accepted' AND word_idx >= 0 ORDER BY t_sec"
     ).fetchall()
-    aligned_rows = _remap_anchors_if_legacy(novel, rows)
+    meta_rows = dict(conn.execute("SELECT key, value FROM meta").fetchall())
+    n_clean = len(novel.norm_words)
+    already_clean = (
+        meta_rows.get("word_space") == "clean"
+        and meta_rows.get("clean_word_count") == str(n_clean)
+    )
+    if already_clean:
+        aligned_rows = [(float(r[0]), int(r[1]), float(r[2])) for r in rows]
+        did_remap = False
+    else:
+        aligned_rows, did_remap = _remap_anchors_if_legacy(novel, rows)
+
     locked = _repair_outliers(aligned_rows)
     print(f"[compile] Using {len(locked)} monotonic accepted anchors (from {len(rows)} raw accepted)", flush=True)
 
@@ -1857,14 +1963,19 @@ def compile_and_commit(
         conn.execute("ALTER TABLE scene_spans ADD COLUMN location_id TEXT DEFAULT 'town_overview';")
 
     effective_device = device_label
-    if device_label == "compile-only":
-        prev_dev = conn.execute("SELECT value FROM meta WHERE key = 'device'").fetchone()
-        if prev_dev and prev_dev[0] and prev_dev[0] != "compile-only":
-            effective_device = str(prev_dev[0])
+    if device_label in ("compile-only", "cached"):
+        prev_dev = meta_rows.get("device")
+        if prev_dev and prev_dev not in ("compile-only", "cached"):
+            effective_device = str(prev_dev)
 
     # Atomic WAL snapshot swap — live reader never sees partial state
     conn.execute("BEGIN IMMEDIATE;")
     try:
+        if did_remap:
+            conn.executemany(
+                "UPDATE anchors SET word_idx = ? WHERE t_sec = ?;",
+                [(w, t) for t, w, _ in aligned_rows],
+            )
         conn.execute("DELETE FROM books;")
         conn.execute("DELETE FROM chapters;")
         conn.execute("DELETE FROM sentences;")
@@ -1880,6 +1991,8 @@ def compile_and_commit(
                 ("device", effective_device),
                 ("aligned_at", str(int(time.time()))),
                 ("anchor_count", str(len(locked))),
+                ("word_space", "clean"),
+                ("clean_word_count", str(n_clean)),
             ],
         )
         conn.commit()
@@ -1926,7 +2039,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         return 0
 
-    total_dur = _probe_duration(cfg.audiobook_m4b)
+    ffmpeg_bin = os.environ.get("KARAMAZOV_FFMPEG_BIN") or shutil.which("ffmpeg") or "ffmpeg"
+    total_dur = _probe_duration(cfg.audiobook_m4b, cfg.ffprobe_bin)
     conn = sqlite3.connect(str(cfg.timeline_db), timeout=10.0)
     _init_db(conn)
     compiler = CharacterSceneCompiler(cfg.characters_json)
@@ -1935,9 +2049,6 @@ def main(argv: list[str] | None = None) -> int:
         compile_and_commit(conn, novel, compiler, total_dur, "compile-only")
         conn.close()
         return 0
-
-    index = NgramIndex(novel)
-    print(f"[index] Built {len(index.trigrams)} trigrams, {len(index.bigrams)} bigrams", flush=True)
 
     # Load existing anchors for seamless resume
     existing: dict[int, tuple[int, float, str]] = {}
@@ -1959,92 +2070,111 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     if targets:
+        index = NgramIndex(novel)
+        print(f"[index] Built {len(index.trigrams)} trigrams, {len(index.bigrams)} bigrams", flush=True)
         worker = DuskyWorkerClient(prefer_gpu=args.gpu)
         try:
             worker.start()
             with tempfile.TemporaryDirectory(prefix="karamazov_pcm_") as pcm_td:
                 pcm_dir = Path(pcm_td)
                 q: queue.Queue[tuple[float, Path | None] | None] = queue.Queue(maxsize=6)
+                stop_prefetch = threading.Event()
 
                 def _prefetch() -> None:
                     for idx_p, ts in enumerate(targets):
+                        if stop_prefetch.is_set():
+                            break
                         out_p = pcm_dir / f"c_{idx_p}.pcm"
-                        ok = _extract_pcm_clip(cfg.audiobook_m4b, ts, args.clip, out_p)  # type: ignore[arg-type]
-                        q.put((ts, out_p if ok else None))
-                    q.put(None)
+                        ok = _extract_pcm_clip(
+                            cfg.audiobook_m4b, ts, args.clip, out_p, ffmpeg_bin  # type: ignore[arg-type]
+                        )
+                        while not stop_prefetch.is_set():
+                            try:
+                                q.put((ts, out_p if ok else None), timeout=0.25)
+                                break
+                            except queue.Full:
+                                continue
+                    while not stop_prefetch.is_set():
+                        try:
+                            q.put(None, timeout=0.25)
+                            break
+                        except queue.Full:
+                            continue
 
                 t_pf = threading.Thread(target=_prefetch, daemon=True)
                 t_pf.start()
+                try:
+                    last_t = 0.0
+                    last_w = 0
+                    # Seed last_t/last_w if resuming
+                    prev_acc = conn.execute(
+                        "SELECT t_sec, word_idx FROM anchors WHERE status='accepted' ORDER BY t_sec DESC LIMIT 1"
+                    ).fetchone()
+                    if prev_acc:
+                        last_t, last_w = float(prev_acc[0]), int(prev_acc[1])
 
-                last_t = 0.0
-                last_w = 0
-                # Seed last_t/last_w if resuming
-                prev_acc = conn.execute(
-                    "SELECT t_sec, word_idx FROM anchors WHERE status='accepted' ORDER BY t_sec DESC LIMIT 1"
-                ).fetchone()
-                if prev_acc:
-                    last_t, last_w = float(prev_acc[0]), int(prev_acc[1])
+                    n_words = len(novel.norm_words)
+                    done = 0
+                    accepted = 0
+                    run_start = time.monotonic()
 
-                n_words = len(novel.norm_words)
-                done = 0
-                accepted = 0
-                run_start = time.monotonic()
+                    while True:
+                        item = q.get()
+                        if item is None:
+                            break
+                        ts, pcm_path = item
+                        if pcm_path is None:
+                            conn.execute(
+                                "INSERT OR REPLACE INTO anchors VALUES (?, -1, 0.0, 'extract_fail', '')",
+                                (ts,),
+                            )
+                            conn.commit()
+                            continue
 
-                while True:
-                    item = q.get()
-                    if item is None:
-                        break
-                    ts, pcm_path = item
-                    if pcm_path is None:
+                        try:
+                            text = worker.transcribe_pcm(pcm_path)
+                        finally:
+                            pcm_path.unlink(missing_ok=True)
+
+                        # Banded search around expected word offset
+                        expected = last_w + (ts - last_t) * 2.68 if last_w > 0 else int((ts / total_dur) * n_words)
+                        band = 8000 if last_w > 0 else 25000
+                        w_lo = max(0, int(expected - band))
+                        w_hi = min(n_words - 1, int(expected + band))
+
+                        w_idx, score, _hits = index.match(text, w_lo, w_hi)
+                        if w_idx < 0 and band < 35000:
+                            # One wider rescue search (handles skips/chapter openings)
+                            w_lo2 = max(0, int(expected - 35000))
+                            w_hi2 = min(n_words - 1, int(expected + 35000))
+                            w_idx, score, _hits = index.match(text, w_lo2, w_hi2)
+
+                        status = "accepted" if w_idx >= 0 else "non_prose"
+                        if w_idx >= 0:
+                            accepted += 1
+                            if w_idx >= last_w:
+                                last_t, last_w = ts, w_idx
+
                         conn.execute(
-                            "INSERT OR REPLACE INTO anchors VALUES (?, -1, 0.0, 'extract_fail', '')",
-                            (ts,),
+                            "INSERT OR REPLACE INTO anchors VALUES (?, ?, ?, ?, ?)",
+                            (ts, w_idx, round(score, 4), status, text[:500]),
                         )
-                        conn.commit()
-                        continue
-
-                    try:
-                        text = worker.transcribe_pcm(pcm_path)
-                    finally:
-                        pcm_path.unlink(missing_ok=True)
-
-                    # Banded search around expected word offset
-                    expected = last_w + (ts - last_t) * 2.68 if last_w > 0 else int((ts / total_dur) * n_words)
-                    band = 8000 if last_w > 0 else 25000
-                    w_lo = max(0, int(expected - band))
-                    w_hi = min(n_words - 1, int(expected + band))
-
-                    w_idx, score, _hits = index.match(text, w_lo, w_hi)
-                    if w_idx < 0 and band < 35000:
-                        # One wider rescue search (handles skips/chapter openings)
-                        w_lo2 = max(0, int(expected - 35000))
-                        w_hi2 = min(n_words - 1, int(expected + 35000))
-                        w_idx, score, _hits = index.match(text, w_lo2, w_hi2)
-
-                    status = "accepted" if w_idx >= 0 else "non_prose"
-                    if w_idx >= 0:
-                        accepted += 1
-                        if w_idx >= last_w:
-                            last_t, last_w = ts, w_idx
-
-                    conn.execute(
-                        "INSERT OR REPLACE INTO anchors VALUES (?, ?, ?, ?, ?)",
-                        (ts, w_idx, round(score, 4), status, text[:500]),
-                    )
-                    done += 1
-                    if done % 20 == 0 or done == 1:
-                        conn.commit()
-                        elapsed = time.monotonic() - run_start
-                        rate = done / max(0.01, elapsed)
-                        eta = (len(targets) - done) / max(0.01, rate)
-                        print(
-                            f"[align] {done}/{len(targets)} ({100*done/len(targets):.1f}%) "
-                            f"t={ts/3600:.2f}h accepted={accepted} last_score={score:.2f} "
-                            f"rate={rate:.1f}/s ETA={eta:.0f}s",
-                            flush=True,
-                        )
-                conn.commit()
-                t_pf.join(timeout=5)
+                        done += 1
+                        if done % 20 == 0 or done == 1:
+                            conn.commit()
+                            elapsed = time.monotonic() - run_start
+                            rate = done / max(0.01, elapsed)
+                            eta = (len(targets) - done) / max(0.01, rate)
+                            print(
+                                f"[align] {done}/{len(targets)} ({100*done/len(targets):.1f}%) "
+                                f"t={ts/3600:.2f}h accepted={accepted} last_score={score:.2f} "
+                                f"rate={rate:.1f}/s ETA={eta:.0f}s",
+                                flush=True,
+                            )
+                    conn.commit()
+                finally:
+                    stop_prefetch.set()
+                    t_pf.join(timeout=5)
                 device_label = worker.device_label
         finally:
             worker.close()

@@ -23,8 +23,6 @@ class AppConfig:
     state_db: Path
     audiobook_m4b: Path | None
     epub_path: Path | None
-    atlas_pdf: Path | None
-    dusky_trigger: str
     mpv_bin: str
     ffprobe_bin: str
     host: str
@@ -36,25 +34,27 @@ def _default_project_dir() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
-def _default_mpv_socket() -> Path:
+def _default_mpv_socket(port: int = 8790) -> Path:
+    suffix = "" if port == 8790 else f"-{port}"
     xdg_runtime = os.environ.get("XDG_RUNTIME_DIR")
     if xdg_runtime:
         runtime_path = Path(xdg_runtime)
         if runtime_path.is_dir() and os.access(runtime_path, os.W_OK):
-            return runtime_path / "karamazov-mpv.sock"
-    return Path(f"/tmp/karamazov-mpv-{os.getuid()}.sock")
+            return runtime_path / f"karamazov-mpv{suffix}.sock"
+    return Path(f"/tmp/karamazov-mpv-{os.getuid()}{suffix}.sock")
 
 
 def _candidate_asset_dirs(project_dir: Path) -> list[Path]:
     """Build ordered, deduplicated search directories with zero hardcoded usernames."""
-    raw: list[Path] = [project_dir, project_dir.parent]
-    docs_dir = Path.home() / "Documents"
-    if docs_dir.is_dir():
-        raw.append(docs_dir)
-
-    roots_to_scan = [project_dir.parent]
-    if docs_dir.is_dir() and docs_dir != project_dir.parent:
-        roots_to_scan.append(docs_dir)
+    home = Path.home()
+    raw: list[Path] = [project_dir / "data", project_dir, project_dir.parent]
+    extra_homes = [home / "Documents", home / "Audiobooks", home / "Downloads"]
+    roots_to_scan: list[Path] = [project_dir.parent]
+    for candidate in extra_homes:
+        if candidate.is_dir():
+            raw.append(candidate)
+            if candidate not in roots_to_scan:
+                roots_to_scan.append(candidate)
 
     for root in roots_to_scan:
         try:
@@ -151,16 +151,28 @@ def _resolve_int(
     cfg: dict[str, Any],
     cfg_key: str,
     default: int,
+    *,
+    min_val: int = 1,
+    max_val: int = 65535,
 ) -> int:
+    val: int | None = None
     if cli_val is not None:
-        return int(cli_val)
-    env_raw = os.environ.get(env_key)
-    if env_raw and env_raw.strip():
-        return int(env_raw.strip())
-    cfg_raw = cfg.get(cfg_key)
-    if cfg_raw is not None:
-        return int(cfg_raw)
-    return default
+        if isinstance(cli_val, bool):
+            raise ValueError(f"{cfg_key} must be an integer, not bool")
+        val = int(cli_val)
+    else:
+        env_raw = os.environ.get(env_key)
+        if env_raw and env_raw.strip():
+            val = int(env_raw.strip())
+        else:
+            cfg_raw = cfg.get(cfg_key)
+            if cfg_raw is not None and not isinstance(cfg_raw, bool):
+                val = int(cfg_raw)
+    if val is None:
+        return default
+    if not (min_val <= val <= max_val):
+        raise ValueError(f"{cfg_key} out of range ({min_val}..{max_val}): {val}")
+    return val
 
 
 def load_config(
@@ -169,7 +181,6 @@ def load_config(
     config_file: str | Path | None = None,
     audiobook_m4b: str | None = None,
     epub_path: str | None = None,
-    atlas_pdf: str | None = None,
     host: str | None = None,
     port: int | None = None,
     mpv_socket: str | None = None,
@@ -185,6 +196,7 @@ def load_config(
     cfg = _read_json_config(cfg_path)
 
     asset_dirs = _candidate_asset_dirs(root)
+    resolved_port = _resolve_int(port, "KARAMAZOV_PORT", cfg, "port", 8790)
 
     m4b = _resolve_path(
         audiobook_m4b,
@@ -200,19 +212,12 @@ def load_config(
         "epub_path",
         _discover_file(asset_dirs, ".epub", ("karamazov", "mcduff", "penguin")),
     )
-    pdf = _resolve_path(
-        atlas_pdf,
-        "KARAMAZOV_ATLAS_PDF",
-        cfg,
-        "atlas_pdf",
-        _discover_file(asset_dirs, ".pdf", ("atlas", "character", "karamazov")),
-    )
     sock = _resolve_path(
         mpv_socket,
         "KARAMAZOV_MPV_SOCKET",
         cfg,
         "mpv_socket",
-        _default_mpv_socket(),
+        _default_mpv_socket(resolved_port),
     )
     assert sock is not None
 
@@ -226,12 +231,10 @@ def load_config(
         state_db=data_dir / "state.sqlite",
         audiobook_m4b=m4b,
         epub_path=epub,
-        atlas_pdf=pdf,
-        dusky_trigger=_resolve_str(None, "KARAMAZOV_DUSKY_TRIGGER", cfg, "dusky_trigger", "dusky_trigger"),
         mpv_bin=_resolve_str(None, "KARAMAZOV_MPV_BIN", cfg, "mpv_bin", "mpv"),
         ffprobe_bin=_resolve_str(None, "KARAMAZOV_FFPROBE_BIN", cfg, "ffprobe_bin", "ffprobe"),
         host=_resolve_str(host, "KARAMAZOV_HOST", cfg, "host", "127.0.0.1"),
-        port=_resolve_int(port, "KARAMAZOV_PORT", cfg, "port", 8790),
+        port=resolved_port,
         mpv_socket=sock,
     )
 

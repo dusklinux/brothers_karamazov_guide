@@ -199,7 +199,7 @@ export function queueSeekAbsolute(targetSec, onOptimistic) {
   const dur = Number(state.player.duration || state.coverage.duration_sec || 0);
   const clamped = Math.max(0, dur > 0 ? Math.min(targetSec, Math.max(0, dur - 0.5)) : targetSec);
   state.optimisticPos = clamped;
-  state.seekLockUntil = performance.now() + 260;
+  state.seekLockUntil = performance.now() + 350;
   pendingSeekPos = clamped;
   if (onOptimistic) onOptimistic(clamped);
 

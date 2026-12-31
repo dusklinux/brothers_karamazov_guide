@@ -92,32 +92,60 @@ export function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
+const CONNECTION_LINK_MAP = new Map([
+  ["Mme. Khokhlakova", "khokhlakova"], ["Madame Khokhlakova", "khokhlakova"], ["Khokhlakova", "khokhlakova"],
+  ["Lt.-Col. Verkhovtsev", "verkhovtsev"], ["Verkhovtsev", "verkhovtsev"],
+  ["Father Superior", "abbot"], ["Abbot", "abbot"],
+  ["Anna Krasotkina", "anna_krasotkina"], ["Krasotkina", "anna_krasotkina"],
+  ["Herzenstube", "herzenstube"], ["Perkhotin", "perkhotin"], ["Prokhorovna", "prokhorovna"],
+  ["Smerdyakov", "smerdyakov"], ["Grushenka", "grushenka"], ["Snegiryov", "snegiryov"],
+  ["Katerina", "katerina"], ["Adelaida", "adelaida"], ["Samsonov", "samsonov"],
+  ["Ferapont", "ferapont"], ["Polyonov", "polyonov"], ["Kalganov", "kalganov"],
+  ["Lizaveta", "lizaveta"], ["Maksimov", "maksimov"], ["Alyosha", "alexei"],
+  ["Aleksey", "alexei"], ["Grigory", "grigory"], ["Ilyusha", "ilyusha"],
+  ["Varvara", "varvara"], ["Rakitin", "rakitin"], ["Porfiry", "porfiry"],
+  ["Afanasy", "afanasy"], ["Dmitry", "dmitry"], ["Fyodor", "fyodor"],
+  ["Zosima", "zosima"], ["Miusov", "miusov"], ["Agafya", "agafya"],
+  ["Markel", "markel"], ["Mitya", "dmitry"], ["Katya", "katerina"],
+  ["Marfa", "marfa"], ["Sofya", "sofya"], ["Fenya", "fenya"],
+  ["Paisy", "paisy"], ["Iosif", "iosif"], ["Arina", "arina"],
+  ["Kolya", "kolya"], ["Ivan", "ivan"], ["Foma", "foma"],
+  ["Lise", "lise"], ["Nina", "nina"],
+]);
+
+const CONNECTION_LINK_RE = new RegExp(
+  `\\b(?:${[...CONNECTION_LINK_MAP.keys()]
+    .sort((a, b) => b.length - a.length)
+    .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|")})\\b`,
+  "g"
+);
+
 function linkifyConnections(text, selfId) {
-  const escaped = escapeHtml(text);
-  // Match known character short keywords cleanly
-  const targets = [
-    ["Alyosha", "alexei"], ["Aleksey", "alexei"], ["Dmitry", "dmitry"], ["Mitya", "dmitry"],
-    ["Ivan", "ivan"], ["Fyodor", "fyodor"], ["Smerdyakov", "smerdyakov"], ["Grushenka", "grushenka"],
-    ["Katya", "katerina"], ["Katerina", "katerina"], ["Zosima", "zosima"], ["Grigory", "grigory"],
-    ["Marfa", "marfa"], ["Lizaveta", "lizaveta"], ["Miusov", "miusov"], ["Kalganov", "kalganov"],
-    ["Polyonov", "polyonov"], ["Adelaida", "adelaida"], ["Sofya", "sofya"], ["Samsonov", "samsonov"],
-    ["Fenya", "fenya"], ["Foma", "foma"], ["Lise", "lise"], ["Khokhlakova", "khokhlakova"],
-    ["Ferapont", "ferapont"], ["Paisy", "paisy"], ["Iosif", "iosif"], ["Rakitin", "rakitin"],
-    ["Snegiryov", "snegiryov"], ["Arina", "arina"], ["Varvara", "varvara"], ["Nina", "nina"],
-    ["Ilyusha", "ilyusha"], ["Kolya", "kolya"], ["Krasotkina", "anna_krasotkina"], ["Agafya", "agafya"],
-  ];
-  let out = escaped;
+  const raw = String(text ?? "");
   const used = new Set();
-  for (const [label, cid] of targets) {
-    if (cid === selfId || !state.charMap.has(cid) || used.has(cid)) continue;
-    const re = label === "Katerina"
-      ? /\bKaterina\b(?!\s+(?:Osipovna|Khokhlakova))/
-      : new RegExp(`\\b${label}\\b`);
-    if (re.test(out)) {
-      used.add(cid);
-      out = out.replace(re, `<button type="button" class="inline-char-link" data-open-char="${cid}">${label}</button>`);
+  let out = "";
+  let cursor = 0;
+  CONNECTION_LINK_RE.lastIndex = 0;
+  let m;
+  while ((m = CONNECTION_LINK_RE.exec(raw)) !== null) {
+    const label = m[0];
+    const cid = CONNECTION_LINK_MAP.get(label);
+    if (
+      !cid ||
+      cid === selfId ||
+      !state.charMap.has(cid) ||
+      used.has(cid) ||
+      (label === "Katerina" && /^\s+(?:Osipovna|Khokhlakova)\b/.test(raw.slice(m.index + label.length)))
+    ) {
+      continue;
     }
+    used.add(cid);
+    out += escapeHtml(raw.slice(cursor, m.index));
+    out += `<button type="button" class="inline-char-link" data-open-char="${cid}">${escapeHtml(label)}</button>`;
+    cursor = m.index + label.length;
   }
+  out += escapeHtml(raw.slice(cursor));
   return out;
 }
 
@@ -527,6 +555,19 @@ export function renderLookalikeModal(groupId) {
 }
 
 const peekNodeCache = new Map();
+
+export function clearCardCache() {
+  currentStageKey = "";
+  currentMentionKey = "";
+  currentRelKey = "";
+  cardNodeCache.clear();
+  mentionNodeCache.clear();
+}
+
+export function resetPeekSig() {
+  lastPeekSig = "";
+  peekNodeCache.clear();
+}
 
 function buildPeekNode(s) {
   const p = document.createElement("div");

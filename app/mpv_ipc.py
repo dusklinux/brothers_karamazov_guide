@@ -20,7 +20,7 @@ _OBSERVED_PROPS: tuple[tuple[int, str], ...] = (
     (4, "mute"),
     (5, "speed"),
     (6, "duration"),
-    (7, "chapter"),
+    (7, "eof-reached"),
     (8, "loop-file"),
     (9, "ab-loop-a"),
     (10, "ab-loop-b"),
@@ -62,7 +62,6 @@ class MpvController:
         self.mute: bool = bool(initial_mute)
         self.speed: float = max(0.5, min(2.5, initial_speed))
         self.trim_silence: bool = bool(initial_trim_silence)
-        self.mpv_chapter: int | None = None
         self.loop_file: bool = False
         self.ab_loop_a: float | None = None
         self.ab_loop_b: float | None = None
@@ -129,6 +128,12 @@ class MpvController:
             f"--script-opts-append=dusky_silence-enabled={'yes' if self.trim_silence else 'no'}",
             f"--input-ipc-server={self._socket_path}",
         ]
+        if self.loop_file:
+            args.append("--loop-file=inf")
+        if self.ab_loop_a is not None:
+            args.append(f"--ab-loop-a={self.ab_loop_a:.3f}")
+        if self.ab_loop_b is not None:
+            args.append(f"--ab-loop-b={self.ab_loop_b:.3f}")
         if start_pos > 0.1:
             args.append(f"--start={start_pos:.3f}")
         args.append(str(self._media_path))
@@ -274,6 +279,7 @@ class MpvController:
             elif event in ("seek", "playback-restart"):
                 if event == "playback-restart":
                     self._seek_ignore_until = 0.0
+                    self.file_loaded = True
                 await self._emit("discrete", self.snapshot())
             elif event == "end-file":
                 reason = msg.get("reason")
@@ -287,14 +293,11 @@ class MpvController:
                 return
             val = max(0.0, float(data))
             if not self.file_loaded:
-                # Pre-load guard: ignore spurious 0.0 before mpv finishes seeking to --start.
-                if val == 0.0 and self.position > 0.5:
+                # Pre-load guard: ignore spurious near-zero ticks before mpv finishes seeking to --start.
+                if val < 0.5 and self.position > 1.0:
                     return
                 self.file_loaded = True
-            if (
-                asyncio.get_running_loop().time() < self._seek_ignore_until
-                and abs(val - self.position) > 1.5
-            ):
+            if asyncio.get_running_loop().time() < self._seek_ignore_until:
                 return
             self.position = val
             await self._schedule_tick_emit()
@@ -303,8 +306,6 @@ class MpvController:
         if name == "duration":
             if data is not None and float(data) > 0.0:
                 self.duration = float(data)
-                if not self.file_loaded:
-                    self.file_loaded = True
                 await self._emit("discrete", self.snapshot())
             return
 
@@ -328,8 +329,10 @@ class MpvController:
             await self._emit("discrete", self.snapshot())
             return
 
-        if name == "chapter":
-            self.mpv_chapter = int(data) if isinstance(data, int) else None
+        if name == "eof-reached":
+            if data is True and not self.paused:
+                self.paused = True
+                await self._emit("discrete", self.snapshot())
             return
 
         if name == "loop-file":
@@ -398,7 +401,11 @@ class MpvController:
         self._pending[req_id] = fut
         try:
             await self._send_raw({"command": list(args), "request_id": req_id})
-            return await asyncio.wait_for(fut, timeout=timeout)
+            reply = await asyncio.wait_for(fut, timeout=timeout)
+            err = reply.get("error")
+            if err is not None and err != "success":
+                raise RuntimeError(f"mpv command {args[0]!r} failed: {err}")
+            return reply
         except Exception:
             self._pending.pop(req_id, None)
             raise
@@ -465,6 +472,10 @@ class MpvController:
 
     async def set_trim_silence(self, enabled: bool) -> dict[str, Any]:
         target = bool(enabled)
+        try:
+            await self.command("change-list", "script-opts", "remove", "dusky_silence-enabled")
+        except RuntimeError:
+            pass
         await self.command(
             "change-list",
             "script-opts",

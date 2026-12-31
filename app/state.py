@@ -122,75 +122,56 @@ class StateStore:
     ) -> PlaybackState:
         """Atomically update any subset of state fields; high_water_sec stays monotonic."""
         now = time.time()
-        self._conn.execute("BEGIN IMMEDIATE")
-        try:
-            cur = self.load()
-            new_pos = cur.position_sec if position_sec is UNCHANGED else max(0.0, float(position_sec))
-            new_hw = (
-                cur.high_water_sec
-                if high_water_sec is UNCHANGED
-                else max(cur.high_water_sec, max(0.0, float(high_water_sec)))
-            )
-            new_vol = (
-                cur.volume
-                if volume is UNCHANGED
-                else max(0.0, min(150.0, float(volume)))
-            )
-            new_mute = cur.mute if mute is UNCHANGED else bool(mute)
-            new_spd = (
-                cur.speed
-                if speed is UNCHANGED
-                else max(0.5, min(2.5, float(speed)))
-            )
-            new_peek = cur.peek_enabled if peek_enabled is UNCHANGED else bool(peek_enabled)
-            new_para = (
-                cur.peek_paragraph_mode
-                if peek_paragraph_mode is UNCHANGED
-                else bool(peek_paragraph_mode)
-            )
-            new_trim = cur.trim_silence if trim_silence is UNCHANGED else bool(trim_silence)
+        pos_param = None if position_sec is UNCHANGED else max(0.0, float(position_sec))
+        hw_param = None if high_water_sec is UNCHANGED else max(0.0, float(high_water_sec))
+        vol_param = None if volume is UNCHANGED else max(0.0, min(150.0, float(volume)))
+        mute_param = None if mute is UNCHANGED else (1 if mute else 0)
+        spd_param = None if speed is UNCHANGED else max(0.5, min(2.5, float(speed)))
+        peek_param = None if peek_enabled is UNCHANGED else (1 if peek_enabled else 0)
+        para_param = None if peek_paragraph_mode is UNCHANGED else (1 if peek_paragraph_mode else 0)
+        trim_param = None if trim_silence is UNCHANGED else (1 if trim_silence else 0)
 
-            self._conn.execute(
-                """
-                UPDATE playback_state
-                SET position_sec = ?,
-                    high_water_sec = ?,
-                    volume = ?,
-                    mute = ?,
-                    speed = ?,
-                    peek_enabled = ?,
-                    peek_paragraph_mode = ?,
-                    trim_silence = ?,
-                    updated_at = ?
-                WHERE id = 1
-                """,
-                (
-                    new_pos,
-                    new_hw,
-                    new_vol,
-                    1 if new_mute else 0,
-                    new_spd,
-                    1 if new_peek else 0,
-                    1 if new_para else 0,
-                    1 if new_trim else 0,
-                    now,
-                ),
-            )
-            self._conn.execute("COMMIT")
-            return PlaybackState(
-                position_sec=new_pos,
-                high_water_sec=new_hw,
-                volume=new_vol,
-                mute=new_mute,
-                speed=new_spd,
-                peek_enabled=new_peek,
-                peek_paragraph_mode=new_para,
-                trim_silence=new_trim,
-                updated_at=now,
-            )
-        except Exception:
-            self._conn.execute("ROLLBACK")
-            raise
+        row = self._conn.execute(
+            """
+            UPDATE playback_state
+            SET position_sec = COALESCE(?, position_sec),
+                high_water_sec = MAX(0.0, high_water_sec, COALESCE(?, 0.0)),
+                volume = COALESCE(?, volume),
+                mute = COALESCE(?, mute),
+                speed = COALESCE(?, speed),
+                peek_enabled = COALESCE(?, peek_enabled),
+                peek_paragraph_mode = COALESCE(?, peek_paragraph_mode),
+                trim_silence = COALESCE(?, trim_silence),
+                updated_at = ?
+            WHERE id = 1
+            RETURNING position_sec, high_water_sec, volume, mute, speed,
+                      peek_enabled, peek_paragraph_mode, trim_silence, updated_at
+            """,
+            (
+                pos_param,
+                hw_param,
+                vol_param,
+                mute_param,
+                spd_param,
+                peek_param,
+                para_param,
+                trim_param,
+                now,
+            ),
+        ).fetchone()
+        if row is None:
+            return self.load()
+        return PlaybackState(
+            position_sec=max(0.0, float(row[0])),
+            high_water_sec=max(0.0, float(row[1])),
+            volume=max(0.0, min(150.0, float(row[2]))),
+            mute=bool(row[3]),
+            speed=max(0.5, min(2.5, float(row[4]))),
+            peek_enabled=bool(row[5]),
+            peek_paragraph_mode=bool(row[6]),
+            trim_silence=bool(row[7]),
+            updated_at=float(row[8]),
+        )
 
     def reset_high_water(self, pos_sec: float) -> PlaybackState:
         """Explicitly lower/set high_water_sec (anti-accidental-scrub spoiler safeguard)."""

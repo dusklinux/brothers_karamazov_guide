@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 import json
 import os
 from pathlib import Path
@@ -63,8 +64,8 @@ class CharacterRegistry:
         "characters",
         "by_id",
         "valid_ids",
-        "all_aliases",
         "_raw_relationships",
+        "_rel_thresholds",
     )
 
     def __init__(self, characters_path: Path, portraits_dir: Path) -> None:
@@ -98,9 +99,18 @@ class CharacterRegistry:
         self.characters: tuple[frozendict[str, Any], ...] = ()
         self.by_id: frozendict[str, frozendict[str, Any]] = frozendict()
         self.valid_ids: frozenset[str] = frozenset(ch["id"] for ch in self._raw_characters)
-        self.all_aliases: frozendict[str, tuple[str, ...]] = self._build_alias_map()
         self._raw_relationships: tuple[frozendict[str, Any], ...] = self._parse_relationships(
             raw.get("relationships", ())
+        )
+        self._rel_thresholds: tuple[float, ...] = tuple(
+            sorted(
+                {
+                    st["from_sec"]
+                    for edge in self._raw_relationships
+                    for st in edge["stages"]
+                    if st["from_sec"] > 0.0
+                }
+            )
         )
 
         self.refresh_portraits(force=True)
@@ -184,24 +194,13 @@ class CharacterRegistry:
                 sig.append((edge["a"], edge["b"], from_sec))
         return tuple(sig)
 
-    def _build_alias_map(self) -> frozendict[str, tuple[str, ...]]:
-        """Collect deduplicated searchable aliases per character using Python 3.15 unpacking."""
-        alias_map: dict[str, tuple[str, ...]] = {}
-        for ch in self._raw_characters:
-            match = ch.get("match") or frozendict()
-            groups: tuple[tuple[str, ...], ...] = (
-                (ch["display_name"], ch["short_name"]),
-                (ch["patronymic"],) if ch.get("patronymic") else (),
-                tuple(ch.get("nicknames") or ()),
-                tuple(ch.get("variants") or ()),
-                tuple(match.get("strong") or ()),
-                tuple(match.get("first") or ()),
-                tuple(match.get("titles") or ()),
-            )
-            flattened = [*group for group in groups]
-            deduped = tuple(dict.fromkeys(s.strip() for s in flattened if s and s.strip()))
-            alias_map[ch["id"]] = deduped
-        return frozendict(alias_map)
+    def next_relationship_unlock_sec(self, high_water_sec: float = 0.0) -> float | None:
+        """Return next future relationship stage threshold (> high_water_sec), or None."""
+        if not self._rel_thresholds:
+            return None
+        hw = max(0.0, float(high_water_sec))
+        idx = bisect_right(self._rel_thresholds, hw)
+        return self._rel_thresholds[idx] if idx < len(self._rel_thresholds) else None
 
     def refresh_portraits(self, *, force: bool = False) -> bool:
         """Rescan web/portraits/ so newly dropped images activate with zero restart or JSON edit."""

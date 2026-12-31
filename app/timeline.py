@@ -11,6 +11,7 @@ import sqlite3
 from typing import Any
 
 lazy import subprocess
+lazy import urllib.parse
 
 log = logging.getLogger(__name__)
 
@@ -198,9 +199,16 @@ class TimelineStore:
                 return False
         except OSError:
             return False
-        uri = f"file:{self._db_path.as_posix()}?mode=ro"
+        encoded_path = urllib.parse.quote(self._db_path.as_posix(), safe="/")
+        uri = f"file:{encoded_path}?mode=ro"
         try:
-            conn = sqlite3.connect(uri, uri=True, timeout=5.0, check_same_thread=False)
+            conn = sqlite3.connect(
+                uri,
+                uri=True,
+                timeout=5.0,
+                isolation_level=None,
+                check_same_thread=False,
+            )
             conn.execute("PRAGMA query_only=ON;")
             conn.execute("PRAGMA busy_timeout=5000;")
             self._conn = conn
@@ -239,91 +247,100 @@ class TimelineStore:
         assert self._conn is not None
         conn = self._conn
 
-        tables = {
-            row[0]
-            for row in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            ).fetchall()
-        }
-        if not {"books", "chapters", "scene_spans"}.issubset(tables):
-            self._apply_fallback()
-            return
-
-        span_cols = {
-            row[1] for row in conn.execute("PRAGMA table_info(scene_spans)").fetchall()
-        }
-        self._has_mode_col = "mode" in span_cols
-        self._has_location_col = "location_id" in span_cols
-
-        meta_map: dict[str, str] = {}
-        if "meta" in tables:
-            meta_map = {
-                str(k): str(v)
-                for k, v in conn.execute("SELECT key, value FROM meta").fetchall()
+        conn.execute("BEGIN")
+        try:
+            tables = {
+                row[0]
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
             }
+            if not {"books", "chapters", "scene_spans"}.issubset(tables):
+                self._apply_fallback()
+                return
 
-        book_rows = conn.execute(
-            "SELECT book_idx, roman, title, is_aligned FROM books ORDER BY book_idx"
-        ).fetchall()
-        books_by_idx: dict[int, tuple[str, str, bool]] = {
-            int(b[0]): (str(b[1] or ""), str(b[2] or ""), bool(b[3])) for b in book_rows
-        }
-        aligned_books = [int(b[0]) for b in book_rows if bool(b[3])]
+            span_cols = {
+                row[1] for row in conn.execute("PRAGMA table_info(scene_spans)").fetchall()
+            }
+            self._has_mode_col = "mode" in span_cols
+            self._has_location_col = "location_id" in span_cols
 
-        ch_rows = conn.execute(
-            """
-            SELECT chapter_id, book_idx, chapter_num, title, start_sec, end_sec
-            FROM chapters
-            WHERE start_sec IS NOT NULL AND end_sec IS NOT NULL
-            ORDER BY start_sec, chapter_id
-            """
-        ).fetchall()
+            meta_map: dict[str, str] = {}
+            if "meta" in tables:
+                meta_map = {
+                    str(k): str(v)
+                    for k, v in conn.execute("SELECT key, value FROM meta").fetchall()
+                }
 
-        records: list[ChapterRecord] = []
-        for row in ch_rows:
-            ch_id, b_idx, ch_num, ch_title, start_s, end_s = (
-                int(row[0]),
-                int(row[1]),
-                int(row[2]),
-                str(row[3] or ""),
-                float(row[4]),
-                float(row[5]),
-            )
-            roman, b_title, _ = books_by_idx.get(b_idx, (str(b_idx), f"Book {b_idx}", True))
-            records.append(
-                ChapterRecord(
-                    chapter_id=ch_id,
-                    book_idx=b_idx,
-                    book_roman=roman,
-                    book_title=b_title,
-                    chapter_num=ch_num,
-                    title=ch_title,
-                    start_sec=start_s,
-                    end_sec=end_s,
-                    is_aligned=True,
+            book_rows = conn.execute(
+                "SELECT book_idx, roman, title, is_aligned FROM books ORDER BY book_idx"
+            ).fetchall()
+            books_by_idx: dict[int, tuple[str, str, bool]] = {
+                int(b[0]): (str(b[1] or ""), str(b[2] or ""), bool(b[3])) for b in book_rows
+            }
+            aligned_books = [int(b[0]) for b in book_rows if bool(b[3])]
+
+            ch_rows = conn.execute(
+                """
+                SELECT chapter_id, book_idx, chapter_num, title, start_sec, end_sec
+                FROM chapters
+                WHERE start_sec IS NOT NULL AND end_sec IS NOT NULL
+                ORDER BY start_sec, chapter_id
+                """
+            ).fetchall()
+
+            records: list[ChapterRecord] = []
+            for row in ch_rows:
+                ch_id, b_idx, ch_num, ch_title, start_s, end_s = (
+                    int(row[0]),
+                    int(row[1]),
+                    int(row[2]),
+                    str(row[3] or ""),
+                    float(row[4]),
+                    float(row[5]),
                 )
+                roman, b_title, _ = books_by_idx.get(b_idx, (str(b_idx), f"Book {b_idx}", True))
+                records.append(
+                    ChapterRecord(
+                        chapter_id=ch_id,
+                        book_idx=b_idx,
+                        book_roman=roman,
+                        book_title=b_title,
+                        chapter_num=ch_num,
+                        title=ch_title,
+                        start_sec=start_s,
+                        end_sec=end_s,
+                        is_aligned=True,
+                    )
+                )
+
+            span_stats = conn.execute(
+                "SELECT COUNT(*), MIN(start_sec), MAX(end_sec) FROM scene_spans"
+            ).fetchone()
+            span_count = int(span_stats[0] or 0) if span_stats else 0
+            cov_start = (
+                float(span_stats[1] or 0.0) if span_stats and span_stats[1] is not None else 0.0
+            )
+            cov_end = (
+                float(span_stats[2] or 0.0) if span_stats and span_stats[2] is not None else 0.0
             )
 
-        span_stats = conn.execute(
-            "SELECT COUNT(*), MIN(start_sec), MAX(end_sec) FROM scene_spans"
-        ).fetchone()
-        span_count = int(span_stats[0] or 0) if span_stats else 0
-        cov_start = float(span_stats[1] or 0.0) if span_stats and span_stats[1] is not None else 0.0
-        cov_end = float(span_stats[2] or 0.0) if span_stats and span_stats[2] is not None else 0.0
-
-        anchor_count = 0
-        accepted_anchors = 0
-        if "anchors" in tables:
-            a_row = conn.execute(
-                """
-                SELECT COUNT(*),
-                       SUM(CASE WHEN status = 'accepted' THEN 1 ELSE 0 END)
-                FROM anchors
-                """
-            ).fetchone()
-            if a_row:
-                anchor_count = int(a_row[0] or 0)
-                accepted_anchors = int(a_row[1] or 0)
+            anchor_count = 0
+            accepted_anchors = 0
+            if "anchors" in tables:
+                a_row = conn.execute(
+                    """
+                    SELECT COUNT(*),
+                           SUM(CASE WHEN status = 'accepted' THEN 1 ELSE 0 END)
+                    FROM anchors
+                    """
+                ).fetchone()
+                if a_row:
+                    anchor_count = int(a_row[0] or 0)
+                    accepted_anchors = int(a_row[1] or 0)
+        finally:
+            if conn.in_transaction:
+                conn.execute("COMMIT")
 
         duration_sec = float(meta_map.get("m4b_duration") or self._fallback_duration or 0.0)
 
@@ -548,7 +565,7 @@ class TimelineStore:
         cov_end = float(self._coverage.get("coverage_end_sec") or 0.0)
         is_aligned = bool(self._coverage.get("aligned"))
 
-        if not is_aligned or self._conn is None or pos_sec > cov_end + 15.0:
+        if not is_aligned or self._conn is None:
             return {
                 "in_scene": [],
                 "speaking": [],
@@ -563,6 +580,21 @@ class TimelineStore:
                 "coverage_end_sec": cov_end,
             }
 
+        if pos_sec > cov_end + 15.0:
+            return {
+                "in_scene": [],
+                "speaking": [],
+                "mentioned": [],
+                "mode": "narration",
+                "location_id": "town_overview",
+                "location_label": _LOCATION_LABELS["town_overview"],
+                "chapter_id": chapter_id,
+                "chapter_label": chapter_label,
+                "book_label": book_label,
+                "aligned": True,
+                "coverage_end_sec": cov_end,
+            }
+
         try:
             mode_expr = "mode" if self._has_mode_col else "'scene'"
             loc_expr = "location_id" if self._has_location_col else "'town_overview'"
@@ -570,23 +602,12 @@ class TimelineStore:
                 f"""
                 SELECT chapter_id, {mode_expr}, speaking_ids_json, in_scene_ids_json, mentioned_ids_json, {loc_expr}
                 FROM scene_spans
-                WHERE start_sec <= ? AND end_sec > ?
+                WHERE start_sec <= ?
                 ORDER BY start_sec DESC
                 LIMIT 1
                 """,
-                (pos_sec, pos_sec),
+                (pos_sec,),
             ).fetchone()
-            if row is None:
-                row = self._conn.execute(
-                    f"""
-                    SELECT chapter_id, {mode_expr}, speaking_ids_json, in_scene_ids_json, mentioned_ids_json, {loc_expr}
-                    FROM scene_spans
-                    WHERE start_sec <= ?
-                    ORDER BY start_sec DESC
-                    LIMIT 1
-                    """,
-                    (pos_sec,),
-                ).fetchone()
         except sqlite3.Error as exc:
             log.warning("scene_spans query failed: %s", exc)
             row = None
@@ -660,8 +681,7 @@ class TimelineStore:
         safe_limit = max(1, min(12, int(limit)))
         safe_lead = max(0.0, min(5.0, float(lead_sec)))
         effective_pos = pos_sec + safe_lead
-        cov_end = float(self._coverage.get("coverage_end_sec") or 0.0)
-        if not self._coverage.get("aligned") or self._conn is None or pos_sec > cov_end + 15.0:
+        if not self._coverage.get("aligned") or self._conn is None:
             return {
                 "aligned": False,
                 "pos_sec": round(pos_sec, 3),
@@ -738,14 +758,16 @@ class TimelineStore:
                 "upcoming": upcoming,
             }
 
+        cur_ch_id = int(rows[0][1]) if rows else None
         sentences: list[dict[str, Any]] = []
         for row in reversed(rows):
+            if cur_ch_id is not None and int(row[1]) != cur_ch_id:
+                continue
             if float(row[2]) > effective_pos:
                 continue
             sentences.append(_format_sent(row, upcoming=False))
 
         # Include exactly 1 upcoming line from the same chapter (never leaks across chapter boundaries).
-        cur_ch_id = int(rows[0][1]) if rows else None
         if next_row is not None and (cur_ch_id is None or int(next_row[1]) == cur_ch_id):
             sentences.append(_format_sent(next_row, upcoming=True))
 
