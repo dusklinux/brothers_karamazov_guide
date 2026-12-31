@@ -22,6 +22,7 @@ import {
   renderCharacterModal,
   renderLookalikeModal,
   renderPeek,
+  preloadPortraits,
   createAvatarMarkup,
   escapeHtml,
 } from "./stage.js";
@@ -850,6 +851,7 @@ async function init() {
   bindUI();
   try {
     await bootstrap();
+    preloadPortraits();
     updateHeader();
     renderScrubberTicks();
     updateTransport();

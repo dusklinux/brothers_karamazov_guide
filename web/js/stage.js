@@ -6,9 +6,66 @@
 import { state } from "./api.js";
 
 const cardNodeCache = new Map();
+const mentionNodeCache = new Map();
 let currentStageKey = "";
 let currentMentionKey = "";
 let lastPeekSig = "";
+let preloadedPortraits = false;
+
+const FLUID_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+const REDUCED_MOTION = () =>
+  typeof window !== "undefined" &&
+  window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+export function preloadPortraits() {
+  if (preloadedPortraits) return;
+  preloadedPortraits = true;
+  for (const char of state.charMap.values()) {
+    if (!char.portrait_url) continue;
+    const img = new Image();
+    img.decoding = "async";
+    img.src = char.portrait_url;
+  }
+}
+
+function animateFlip(oldRects, entries, exiting = []) {
+  if (REDUCED_MOTION()) return;
+  // Gentle fade-scale entrance for newly added cards
+  for (const node of entries) {
+    if (typeof node.animate === "function") {
+      node.animate(
+        [
+          { opacity: 0, transform: "translateY(12px) scale(0.975)" },
+          { opacity: 1, transform: "translateY(0) scale(1)" },
+        ],
+        { duration: 400, easing: FLUID_EASE, fill: "backwards" }
+      );
+    }
+  }
+  // FLIP glide for cards that stayed on stage while layout reflowed (1→2, 2→3, 3→2, etc.)
+  for (const [cid, prevRect] of oldRects.entries()) {
+    const node = cardNodeCache.get(cid);
+    if (!node || typeof node.animate !== "function") continue;
+    const nextRect = node.getBoundingClientRect();
+    const dx = prevRect.left - nextRect.left;
+    const dy = prevRect.top - nextRect.top;
+    const sx = prevRect.width > 0 && nextRect.width > 0 ? prevRect.width / nextRect.width : 1;
+    const sy = prevRect.height > 0 && nextRect.height > 0 ? prevRect.height / nextRect.height : 1;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sx - 1) < 0.02 && Math.abs(sy - 1) < 0.02) {
+      continue;
+    }
+    node.style.transformOrigin = "top left";
+    node.animate(
+      [
+        { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` },
+        { transform: "translate(0, 0) scale(1, 1)" },
+      ],
+      { duration: 420, easing: FLUID_EASE }
+    );
+  }
+  // Quick cleanup notice for exiting cards handled smoothly via CSS cross-fade on grid
+  void exiting;
+}
 
 function circleOf(char) {
   return state.circleMap.get(char.circle) || { id: char.circle, name: char.circle, short: char.circle, color: "#b09662" };
@@ -17,7 +74,7 @@ function circleOf(char) {
 export function createAvatarMarkup(char, size = "card") {
   const circle = circleOf(char);
   if (char.portrait_url) {
-    return `<img class="portrait-img" src="${escapeHtml(char.portrait_url)}" alt="${escapeHtml(char.display_name)}" loading="lazy" decoding="async">`;
+    return `<img class="portrait-img" src="${escapeHtml(char.portrait_url)}" alt="${escapeHtml(char.display_name)}" decoding="async">`;
   }
   if (size === "mini") {
     return `<span style="color:${circle.color}">${escapeHtml(char.initials || "?")}</span>`;
@@ -138,36 +195,50 @@ export function renderStage(scene) {
       const subtitle = scene.aligned
         ? "No character dialogue in this passage — listen freely, or press / anytime to look up a Russian name."
         : "Alignment is building in the background — play right away and press / anytime for the 44-character Spoiler-Free Atlas.";
-      grid.innerHTML = `
-        <article class="narration-card">
-          <img class="narration-cover" src="/cover.jpg" alt="The Brothers Karamazov cover">
-          <span class="narration-badge">${scene.aligned ? "Narration" : "Listening Mode"}</span>
-          <h1 class="narration-title">${escapeHtml(scene.chapter_label || "The Brothers Karamazov")}</h1>
-          <p class="narration-sub">${escapeHtml(subtitle)}</p>
-          <div class="narration-actions">
-            <button type="button" class="btn-amber" data-trigger="open-atlas">Open Character Atlas (/)</button>
-            <button type="button" class="btn-ghost" data-trigger="toggle-peek">Line Peek (t)</button>
-          </div>
-        </article>
+      const narr = document.createElement("article");
+      narr.className = "narration-card";
+      narr.innerHTML = `
+        <img class="narration-cover" src="/cover.jpg" alt="The Brothers Karamazov cover">
+        <span class="narration-badge">${scene.aligned ? "Narration" : "Listening Mode"}</span>
+        <h1 class="narration-title">${escapeHtml(scene.chapter_label || "The Brothers Karamazov")}</h1>
+        <p class="narration-sub">${escapeHtml(subtitle)}</p>
+        <div class="narration-actions">
+          <button type="button" class="btn-amber" data-trigger="open-atlas">Open Character Atlas (/)</button>
+          <button type="button" class="btn-ghost" data-trigger="toggle-peek">Line Peek (t)</button>
+        </div>
       `;
+      grid.replaceChildren(narr);
+      animateFlip(new Map(), [narr]);
     }
   } else {
     metaRow.classList.remove("hidden");
     const isFocus = scene.mode === "focus";
     modeBadge.textContent = isFocus ? "Focus · Narration" : (speakingSet.size > 0 ? "Dialogue · In Scene" : "In Scene");
     modeBadge.classList.toggle("mode-focus", isFocus);
+    grid.classList.toggle("has-speaker", speakingSet.size > 0 && inSceneIds.length > 1);
 
     const newKey = inSceneIds.join(",");
     if (newKey !== currentStageKey) {
+      // Snapshot current positions before mutating the grid (FLIP First)
+      const oldRects = new Map();
+      for (const [cid, node] of cardNodeCache.entries()) {
+        if (inSceneIds.includes(cid) && node.isConnected) {
+          oldRects.set(cid, node.getBoundingClientRect());
+        }
+      }
+
       currentStageKey = newKey;
       const frag = document.createDocumentFragment();
       const nextCache = new Map();
+      const entering = [];
       inSceneIds.forEach((cid, idx) => {
         const char = state.charMap.get(cid);
         const isHero = inSceneIds.length === 1;
         let node = cardNodeCache.get(cid);
+        const existed = Boolean(node);
         if (!node || node.classList.contains("is-hero") !== isHero) {
           node = buildCharacterCard(char, { isHero, keyNum: idx + 1 });
+          if (!existed) entering.push(node);
         } else {
           const kb = node.querySelector(".key-badge");
           if (kb) {
@@ -182,6 +253,7 @@ export function renderStage(scene) {
       cardNodeCache.clear();
       nextCache.forEach((v, k) => cardNodeCache.set(k, v));
       grid.replaceChildren(frag);
+      animateFlip(oldRects, entering);
     } else {
       // Zero-flicker in-place speaking indicator update
       inSceneIds.forEach((cid) => {
@@ -191,10 +263,11 @@ export function renderStage(scene) {
     }
   }
 
-  // Tier 2: Mentioned Strip
+  // Tier 2: Mentioned Strip (reuse existing pills & gently fade in newcomers)
   if (mentionedIds.length === 0) {
     mentionedSection.classList.add("hidden");
     currentMentionKey = "";
+    mentionNodeCache.clear();
     mentionedStrip.innerHTML = "";
   } else {
     mentionedSection.classList.remove("hidden");
@@ -202,27 +275,50 @@ export function renderStage(scene) {
     if (mKey !== currentMentionKey) {
       currentMentionKey = mKey;
       const frag = document.createDocumentFragment();
+      const nextMentions = new Map();
+      const enteringPills = [];
       mentionedIds.forEach((cid, idx) => {
         const char = state.charMap.get(cid);
         const circle = circleOf(char);
         const kNum = inSceneIds.length + idx + 1;
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "mention-pill";
-        btn.style.setProperty("--circle-color", circle.color);
-        btn.dataset.openChar = cid;
-        const nickHint = (char.nicknames || []).slice(0, 2).join(", ");
-        btn.innerHTML = `
-          <span class="mention-avatar">${createAvatarMarkup(char, "mini")}</span>
-          <span class="mention-text">
-            <span class="mention-name">${escapeHtml(char.short_name)}</span>
-            ${nickHint ? `<span class="mention-sub">${escapeHtml(nickHint)}</span>` : ""}
-          </span>
-          ${kNum <= 9 ? `<span class="mention-key">${kNum}</span>` : ""}
-        `;
+        let btn = mentionNodeCache.get(cid);
+        if (!btn) {
+          btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "mention-pill";
+          btn.style.setProperty("--circle-color", circle.color);
+          btn.dataset.openChar = cid;
+          const nickHint = (char.nicknames || []).slice(0, 2).join(", ");
+          btn.innerHTML = `
+            <span class="mention-avatar">${createAvatarMarkup(char, "mini")}</span>
+            <span class="mention-text">
+              <span class="mention-name">${escapeHtml(char.short_name)}</span>
+              ${nickHint ? `<span class="mention-sub">${escapeHtml(nickHint)}</span>` : ""}
+            </span>
+            <span class="mention-key">${kNum <= 9 ? kNum : ""}</span>
+          `;
+          enteringPills.push(btn);
+        } else {
+          const mk = btn.querySelector(".mention-key");
+          if (mk) mk.textContent = kNum <= 9 ? String(kNum) : "";
+        }
+        nextMentions.set(cid, btn);
         frag.appendChild(btn);
       });
+      mentionNodeCache.clear();
+      nextMentions.forEach((v, k) => mentionNodeCache.set(k, v));
       mentionedStrip.replaceChildren(frag);
+      if (!REDUCED_MOTION()) {
+        for (const pill of enteringPills) {
+          pill.animate?.(
+            [
+              { opacity: 0, transform: "translateY(6px) scale(0.96)" },
+              { opacity: 1, transform: "translateY(0) scale(1)" },
+            ],
+            { duration: 280, easing: FLUID_EASE, fill: "backwards" }
+          );
+        }
+      }
     }
   }
 
