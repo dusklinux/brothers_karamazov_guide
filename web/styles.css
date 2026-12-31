@@ -1443,15 +1443,21 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
 .play-btn {
   width: 42px;
   height: 42px;
+  padding: 0;
   border-radius: 50%;
   background: linear-gradient(145deg, #e0b26c, #bc883f);
   color: #16120e;
-  font-size: 16px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  line-height: 0;
   box-shadow: 0 6px 18px rgba(212, 163, 89, 0.25);
   transition: transform 120ms ease, filter 120ms ease;
+}
+
+.play-btn #play-icon,
+.play-btn svg {
+  display: block;
 }
 
 .play-btn:hover {

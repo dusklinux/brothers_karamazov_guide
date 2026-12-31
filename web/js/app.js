@@ -32,6 +32,9 @@ import {
 } from "./stage.js";
 
 let visibleOrder = [];
+const PLAY_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11.14-6.86a1 1 0 0 0 0-1.72L9.5 4.28A1 1 0 0 0 8 5.14z"/></svg>`;
+const PAUSE_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1"/><rect x="13.5" y="5" width="4" height="14" rx="1"/></svg>`;
+let lastPlayIconPaused = null;
 let toastTimer = null;
 let peekInFlight = false;
 let peekPendingRefresh = false;
@@ -158,7 +161,10 @@ function updateTransport(p = state.player) {
     abEl.classList.add("hidden");
   }
 
-  $("play-icon").innerHTML = p.paused ? "&#9654;" : "&#10074;&#10074;";
+  if (lastPlayIconPaused !== Boolean(p.paused)) {
+    lastPlayIconPaused = Boolean(p.paused);
+    $("play-icon").innerHTML = lastPlayIconPaused ? PLAY_SVG : PAUSE_SVG;
+  }
   const silenceOn = Boolean(p.trim_silence);
   $("btn-silence").classList.toggle("is-active", silenceOn);
   $("btn-silence").setAttribute("aria-pressed", String(silenceOn));
