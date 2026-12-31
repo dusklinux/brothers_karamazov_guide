@@ -51,7 +51,7 @@ Uses your local `dusky_granite` (`dusky_worker`) on the **NVIDIA GeForce RTX 305
 
 ## Adding More Character Portraits & Cover Art
 
-12 bespoke `#141210` dark-mode charcoal/sepia etching portraits are already included in `web/portraits/`. Remaining characters render antique circle-tinted monogram medallions. To add a portrait for any character in `data/characters.json`, drop `{id}.jpg` (or `.webp` / `.png`) into `web/portraits/` and refresh — no code or JSON edits needed.
+30 bespoke `#141210` dark-mode charcoal/sepia etching portraits are already included in `web/portraits/`. Remaining characters render antique circle-tinted monogram medallions. To add a portrait for any character in `data/characters.json`, drop `{id}.jpg` (or `.webp` / `.png`) into `web/portraits/` and refresh — no code or JSON edits needed.
 
 *(Publisher cover art `web/cover.jpg`, the `.m4b` audiobook, `.epub`, `.pdf`, `data/timeline.sqlite*`, and `data/state.sqlite*` are intentionally gitignored so only original code, character metadata, and generated portraits are backed up. On a fresh clone, optionally copy your audiobook cover to `web/cover.jpg` and run `./karamazov --align`.)*
 
