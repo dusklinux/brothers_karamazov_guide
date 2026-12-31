@@ -729,12 +729,12 @@ function renderRelationshipMap(body, countEl) {
   const minSig = Math.min(...allChars.map(sigOf));
   const normSig = (c) => Math.max(0, Math.min(1, (sigOf(c) - minSig) / Math.max(1, maxSig - minSig)));
 
-  // Generous viewBox margins so even long names (Marfa Ignatyevna, Khokhlakova) never clip
-  const W = 560;
-  const H = 452;
+  // Tight viewBox with horizontal room for long names so the circle fills the full canvas
+  const W = 600;
+  const H = 468;
   const CX = W / 2;
-  const CY = H / 2 + 4;
-  const R = mapScopeScene && nodes.length <= 4 ? 105 : 150;
+  const CY = H / 2;
+  const R = mapScopeScene && nodes.length <= 4 ? 132 : 196;
   const circles = state.charactersData.circles || [];
   const ordered = [];
   for (const cir of circles) {
@@ -881,7 +881,7 @@ function renderRelationshipMap(body, countEl) {
       ${mapLocked ? `<button type="button" class="map-unlock-btn" data-map-unlock="1" title="Release lock (u)">Unlock</button>` : ""}
     </div>
     <div class="map-svg-wrap is-full">
-      <svg viewBox="0 0 ${W} ${H}" class="rel-map-svg" role="img" aria-label="Character relationship map">
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" class="rel-map-svg" role="img" aria-label="Character relationship map">
         <circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="rgba(255,255,255,0.05)" stroke-dasharray="3 4"/>
         ${innerList.length ? `<circle cx="${CX}" cy="${CY}" r="${(R * 0.44).toFixed(1)}" fill="none" stroke="rgba(224,178,108,0.12)" stroke-dasharray="2 4"/>` : ""}
         ${arcSegments.join("")}
