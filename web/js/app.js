@@ -1008,14 +1008,15 @@ function renderRelationshipMap(body, countEl) {
         ${edgesSvg}
         ${nodesSvg}
       </svg>
-      <div class="map-legend">
-        <span style="color:var(--rel-family)"><i class="lg-solid" style="border-color:var(--rel-family)"></i>family</span>
-        <span style="color:var(--rel-romance)"><i class="lg-solid" style="border-color:var(--rel-romance)"></i>romance</span>
-        <span style="color:var(--rel-rivalry)"><i class="lg-dash"></i>rivalry</span>
-        <span style="color:var(--rel-mentor)"><i class="lg-solid" style="border-color:var(--rel-mentor)"></i>mentor</span>
-        <span style="color:var(--rel-friendship)"><i class="lg-solid" style="border-color:var(--rel-friendship)"></i>friend</span>
-        <span><i class="lg-dot"></i>service/social</span>
-        <span><i class="lg-ring"></i>scene</span>
+      <div class="map-legend" role="group" aria-label="Filter relationship types">
+        <button type="button" class="legend-btn${mapKindFilter === "family" ? " is-active" : (mapKindFilter !== "all" ? " is-dim" : "")}" data-legend-kind="family" style="--lg-c:var(--rel-family)" title="Toggle Family only"><i class="lg-solid" style="border-color:var(--rel-family)"></i>family</button>
+        <button type="button" class="legend-btn${mapKindFilter === "romance" ? " is-active" : (mapKindFilter !== "all" ? " is-dim" : "")}" data-legend-kind="romance" style="--lg-c:var(--rel-romance)" title="Toggle Romance only"><i class="lg-solid" style="border-color:var(--rel-romance)"></i>romance</button>
+        <button type="button" class="legend-btn${mapKindFilter === "rivalry" ? " is-active" : (mapKindFilter !== "all" ? " is-dim" : "")}" data-legend-kind="rivalry" style="--lg-c:var(--rel-rivalry)" title="Toggle Rivalry only"><i class="lg-dash"></i>rivalry</button>
+        <button type="button" class="legend-btn${mapKindFilter === "mentor" ? " is-active" : (mapKindFilter !== "all" ? " is-dim" : "")}" data-legend-kind="mentor" style="--lg-c:var(--rel-mentor)" title="Toggle Mentor only"><i class="lg-solid" style="border-color:var(--rel-mentor)"></i>mentor</button>
+        <button type="button" class="legend-btn${mapKindFilter === "friendship" ? " is-active" : (mapKindFilter !== "all" ? " is-dim" : "")}" data-legend-kind="friendship" style="--lg-c:var(--rel-friendship)" title="Toggle Friendship only"><i class="lg-solid" style="border-color:var(--rel-friendship)"></i>friend</button>
+        <button type="button" class="legend-btn${mapKindFilter === "service" ? " is-active" : (mapKindFilter !== "all" ? " is-dim" : "")}" data-legend-kind="service" style="--lg-c:var(--rel-service)" title="Toggle Service only"><i class="lg-dot"></i>service</button>
+        <button type="button" class="legend-btn${mapKindFilter === "social" ? " is-active" : (mapKindFilter !== "all" ? " is-dim" : "")}" data-legend-kind="social" style="--lg-c:var(--rel-social)" title="Toggle Social only"><i class="lg-dot" style="border-color:var(--rel-social)"></i>social</button>
+        <button type="button" class="legend-btn${mapScopeScene ? " is-active" : ""}" data-legend-scene="1" style="--lg-c:#f4d29b"${sceneSet.size ? "" : " disabled"} title="Toggle Current Scene filter (x)"><i class="lg-ring"></i>scene</button>
       </div>
     </div>
   `;
@@ -1808,6 +1809,21 @@ function bindUI() {
     if (openMapDropdown && !ev.target.closest(".themed-dd")) {
       openMapDropdown = null;
       renderAtlasBody();
+    }
+    const lgKind = ev.target.closest("[data-legend-kind]");
+    if (lgKind) {
+      const k = lgKind.dataset.legendKind;
+      mapKindFilter = mapKindFilter === k ? "all" : k;
+      openMapDropdown = null;
+      renderAtlasBody();
+      return;
+    }
+    if (ev.target.closest("[data-legend-scene]")) {
+      mapScopeScene = !mapScopeScene;
+      if (mapScopeScene) mapCircleFilter = "all";
+      openMapDropdown = null;
+      renderAtlasBody();
+      return;
     }
     if (ev.target.closest("[data-map-unlock]")) {
       mapLocked = false;

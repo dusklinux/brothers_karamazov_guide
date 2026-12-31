@@ -2687,17 +2687,47 @@ button:focus-visible, input:focus-visible, select:focus-visible, .scrubber:focus
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 10px 14px;
-  padding: 5px 8px 3px;
+  gap: 4px 5px;
+  padding: 5px 6px 3px;
   border-top: 1px solid color-mix(in srgb, var(--border-hairline) 70%, transparent);
   font-size: 10px;
   color: var(--text-muted);
 }
 
-.map-legend span {
+.legend-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--lg-c, var(--text-muted));
+  font-size: 10px;
+  cursor: pointer;
+  transition: opacity 130ms ease, background 130ms ease, border-color 130ms ease;
+}
+
+.legend-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--lg-c, var(--accent-amber)) 14%, transparent);
+  border-color: color-mix(in srgb, var(--lg-c, var(--accent-amber)) 42%, transparent);
+  opacity: 1;
+}
+
+.legend-btn.is-active {
+  background: color-mix(in srgb, var(--lg-c, var(--accent-amber)) 18%, var(--bg-card));
+  border-color: var(--lg-c, var(--accent-amber));
+  font-weight: 600;
+  opacity: 1;
+}
+
+.legend-btn.is-dim {
+  opacity: 0.36;
+}
+
+.legend-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
 }
 
 .map-legend i {
