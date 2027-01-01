@@ -510,9 +510,10 @@ export function renderStageRelations(inSceneIds, force = false) {
     return;
   }
 
+  // Include left-to-right stage order so swapping cards flips the bridge to match tiles above;
+  // selectedRelPair still uses canonicalPairKey so the chosen pair stays selected across reorders.
   const relKey = pairs
-    .map((p) => `${canonicalPairKey(p.from, p.to)}|${p.label}`)
-    .sort()
+    .map((p) => `${p.from}|${p.to}|${p.label}`)
     .join(";");
   if (!force && relKey === currentRelKey) return;
   currentRelKey = relKey;
