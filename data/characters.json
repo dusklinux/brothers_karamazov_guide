@@ -189,6 +189,7 @@
           "Dmitry Karamazov",
           "Dmitry",
           "Dmitri",
+          "Dimitri",
           "Mitya",
           "Mitka",
           "Mitenka",
@@ -307,17 +308,18 @@
           "Lyoshenka",
           "Lyoshechka",
           "Aleksey",
-          "Alexei"
+          "Alexei",
+          "Alexey"
         ],
         "first": [
           "Alyosha",
           "Aleksey"
         ],
         "titles": [
-          "the novice",
           "the third son"
         ],
         "ambiguous": [
+          "the novice",
           "Fyodorovich",
           "Karamazov"
         ]
@@ -927,10 +929,10 @@
         "first": [
           "Samsonov"
         ],
-        "titles": [
+        "titles": [],
+        "ambiguous": [
           "the merchant"
-        ],
-        "ambiguous": []
+        ]
       }
     },
     {
@@ -1023,13 +1025,17 @@
       "priority": 28,
       "match": {
         "strong": [
-          "former betrothed"
+          "former betrothed",
+          "Pan Mussyalovich",
+          "Mussyalovich",
+          "Mussialowicz"
         ],
         "first": [],
         "titles": [],
         "ambiguous": [
           "that officer",
-          "the officer"
+          "the officer",
+          "the Pole"
         ]
       }
     },
@@ -1566,10 +1572,10 @@
           "Snegiryov"
         ],
         "titles": [
-          "the captain",
           "the staff-captain"
         ],
         "ambiguous": [
+          "the captain",
           "Nikolay",
           "Nikolai"
         ]
@@ -1793,6 +1799,8 @@
         "strong": [
           "Anna Fyodorovna",
           "Madame Krasotkin",
+          "Madame Krasotkina",
+          "Mrs Krasotkin",
           "Mrs Krasotkina",
           "Krasotkina"
         ],

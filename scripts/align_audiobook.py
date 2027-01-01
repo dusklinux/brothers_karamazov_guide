@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import array
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 import html
@@ -143,15 +144,25 @@ def _unquoted_text(text: str, quote_ranges: tuple[tuple[int, int], ...]) -> str:
     return "".join(parts)
 
 
-_CANONICAL_FIRST_BINDINGS: dict[str, str] = {
-    "katerina": "katerina",
-    "khokhlakova": "katerina",
-    "kolya": "nikolay",
-    "snegiryov": "nikolay",
-    "miusov": "pyotr",
-    "kalganov": "pyotr",
-    "perkhotin": "pyotr",
+_CANONICAL_FIRST_BINDINGS: dict[str, tuple[str, ...]] = {
+    "katerina": ("katerina",),
+    "khokhlakova": ("katerina",),
+    "kolya": ("nikolay", "nikolai"),
+    "snegiryov": ("nikolay", "nikolai"),
+    "miusov": ("pyotr", "peter"),
+    "kalganov": ("pyotr", "peter"),
+    "perkhotin": ("pyotr", "peter"),
 }
+
+_NON_BINDING_PREFIXES: frozenset[str] = frozenset(
+    {
+        "father", "elder", "madame", "mrs", "mr", "mme", "dr", "pan",
+        "captain", "staff", "doctor", "lieutenant", "colonel",
+        "old", "the", "from", "little", "stinking", "former", "brother", "lady",
+    }
+)
+
+_KIND_RANK: dict[str, int] = {"strong": 3, "first": 2, "title": 1, "ambiguous": 0}
 
 
 _SCENE_BREAK_RE = re.compile(
@@ -200,13 +211,16 @@ def _dialogue_quote_ratio(text: str, spans: list[tuple[int, int]]) -> float:
 _MENTION_VERB_RE = re.compile(
     r"\b(?:thought of|remembered|recalled|spoke of|talking about|talked about|"
     r"heard about|heard of|letter from|written by|message from|reminded him of|"
-    r"reminded her of|mentioned|dreamed of|died|deceased|late)\b",
+    r"reminded her of|mentioned|dreamed of|died|deceased|"
+    r"(?:the|his|her|my|our|their)\s+late)\b",
     re.I,
 )
 _EXIT_VERB_RE = re.compile(
     r"\b(?:left the (?:room|cell|house|drawing-room|cottage|hall|monastery)|"
     r"went out|walked out|hurried out|ran out|rushed out|took his leave|"
-    r"took her leave|departed|retired|withdrew|had gone)\b",
+    r"took her leave|departed|withdrew|"
+    r"retired\s+(?:from\s+the\s+(?:room|cell|house|hall)|to\s+(?:his|her)\s+(?:room|cell|quarters))|"
+    r"had\s+gone\s+(?:out|away|off|home))\b",
     re.I,
 )
 _TIME_JUMP_RE = re.compile(
@@ -224,18 +238,26 @@ _STOP_WORDS = frozenset(
         "all", "would", "there", "their", "so", "if", "had", "been",
     }
 )
+_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+_BR_TAG_RE = re.compile(r"<br\s*/?>", re.I)
+_WS_RE = re.compile(r"[ \t\r\n\u00a0]+")
+_ABBREV_TAIL_RE = re.compile(
+    r"(?:^|\s)(?:Mr|Mrs|Ms|Dr|St|Lt|Col|Gen|Prof|Rev|Fr|No|Vol|Ch|Pt|[A-Z])\.$"
+)
 
 
 def norm_word(w: str) -> str:
+    if w.isascii():
+        lw = w.lower()
+        return lw if lw.isalnum() else _NON_ALNUM_RE.sub("", lw)
     w = unicodedata.normalize("NFKD", w.lower())
     w = "".join(ch for ch in w if not unicodedata.combining(ch))
-    w = w.replace("’", "'").replace("'", "")
-    return re.sub(r"[^a-z0-9]", "", w)
+    return _NON_ALNUM_RE.sub("", w)
 
 
-def russian_skeleton(w: str) -> str:
+def russian_skeleton(w: str, *, normalized: bool = False) -> str:
     """Fold common Russian-transliteration & STT spelling quirks (Musova <-> Miusova)."""
-    s = norm_word(w)
+    s = w if normalized else norm_word(w)
     if not s:
         return ""
     s = (
@@ -293,15 +315,9 @@ class ChapterMeta:
 class SentenceMeta:
     sent_id: int
     chapter_id: int
-    para_idx: int
     text: str
     word_start: int
     word_end: int
-    spoken_weight: float
-    quoted_ratio: float
-    is_continuation_quote: bool
-    is_scene_break: bool
-    is_time_jump: bool
     quote_ranges: tuple[tuple[int, int], ...] = ()
 
 
@@ -330,18 +346,34 @@ class ParsedNovel:
     char_prefix_weight: list[float]  # cumulative spoken weight per word index
     legacy_to_clean: list[int]  # exact legacy word_idx -> clean word_idx map (len = legacy_words + 1)
 
+    def ensure_skel_words(self) -> list[str]:
+        if not self.skel_words and self.norm_words:
+            self.skel_words = [russian_skeleton(t, normalized=True) for t in self.norm_words]
+        return self.skel_words
+
 
 def _clean_html_fragment(frag: str, *, strip_note_links: bool = True) -> str:
     frag = _SUP_RE.sub("", frag)
     if strip_note_links:
         frag = _NOTE_LINK_RE.sub("", frag)
         frag = _NOTE_SPAN_RE.sub("", frag)
-    frag = re.sub(r"<br\s*/?>", " ", frag, flags=re.I)
+    frag = _BR_TAG_RE.sub(" ", frag)
     frag = _TAG_RE.sub("", frag)
     frag = html.unescape(frag)
     if strip_note_links:
         frag = _BARE_FN_RE.sub("", frag)
-    return re.sub(r"[ \t\r\n\u00a0]+", " ", frag).strip()
+    return _WS_RE.sub(" ", frag).strip()
+
+
+def _clean_html_with_note_flag(frag: str) -> tuple[str, bool]:
+    frag = _SUP_RE.sub("", frag)
+    frag, n1 = _NOTE_LINK_RE.subn("", frag)
+    frag, n2 = _NOTE_SPAN_RE.subn("", frag)
+    frag = _BR_TAG_RE.sub(" ", frag)
+    frag = _TAG_RE.sub("", frag)
+    frag = html.unescape(frag)
+    frag, n3 = _BARE_FN_RE.subn("", frag)
+    return _WS_RE.sub(" ", frag).strip(), (n1 + n2 + n3) > 0
 
 
 def _map_paragraph_words(
@@ -383,10 +415,13 @@ def _split_sentences(text: str) -> list[str]:
     if not text:
         return []
     parts = [p.strip() for p in _SENT_SPLIT_RE.split(text) if p.strip()]
-    # Merge tiny lone abbreviation/initial fragments back
+    # Merge lone or trailing abbreviation/initial fragments back (preserves exact token stream)
     merged: list[str] = []
     for p in parts:
-        if merged and len(merged[-1]) <= 4 and merged[-1].endswith("."):
+        if merged and (
+            (len(merged[-1]) <= 4 and merged[-1].endswith("."))
+            or _ABBREV_TAIL_RE.search(merged[-1]) is not None
+        ):
             merged[-1] = f"{merged[-1]} {p}"
         else:
             merged.append(p)
@@ -438,7 +473,11 @@ def parse_epub(epub_path: Path) -> ParsedNovel:
                 tag = m.group(1).lower()
                 attrs = m.group(2)
                 raw_frag = m.group(3)
-                inner = _clean_html_fragment(raw_frag, strip_note_links=(tag not in ("h2", "h3")))
+                if tag in ("h2", "h3"):
+                    inner = _clean_html_fragment(raw_frag, strip_note_links=False)
+                    stripped_notes = False
+                else:
+                    inner, stripped_notes = _clean_html_with_note_flag(raw_frag)
                 if not inner:
                     continue
                 cls_m = _CLASS_RE.search(attrs)
@@ -532,7 +571,6 @@ def parse_epub(epub_path: Path) -> ParsedNovel:
                     w_start = len(norm_words)
                     for t in toks:
                         norm_words.append(t)
-                        skel_words.append(russian_skeleton(t))
                         # Spoken weight per word: chars + tiny punctuation bonus
                         w_wt = float(len(t) + 1)
                         weight_accum.append(weight_accum[-1] + w_wt)
@@ -542,35 +580,33 @@ def parse_epub(epub_path: Path) -> ParsedNovel:
                     pause_bonus = 10.0 + (18.0 if si == len(sent_texts) - 1 else 0.0)
                     weight_accum[-1] += pause_bonus
 
-                    s_wt = weight_accum[w_end] - weight_accum[w_start]
                     sentences.append(
                         SentenceMeta(
                             sent_id=next_sent_id,
                             chapter_id=cur_ch.chapter_id,
-                            para_idx=next_para_idx,
                             text=stext,
                             word_start=w_start,
                             word_end=w_end,
-                            spoken_weight=s_wt,
-                            quoted_ratio=q_ratio,
-                            is_continuation_quote=is_cont_quote,
-                            is_scene_break=False,
-                            is_time_jump=(is_time_jump and si == 0),
                             quote_ranges=sent_q_ranges,
                         )
                     )
                     p_sent_ids.append(next_sent_id)
                     next_sent_id += 1
 
-                legacy_toks = tokenize_norm(_clean_html_fragment(raw_frag, strip_note_links=False))
-                if legacy_toks:
-                    legacy_to_clean.extend(
-                        _map_paragraph_words(
-                            legacy_toks,
-                            norm_words[para_clean_start:],
-                            para_clean_start,
+                if stripped_notes:
+                    legacy_toks = tokenize_norm(_clean_html_fragment(raw_frag, strip_note_links=False))
+                    if legacy_toks:
+                        legacy_to_clean.extend(
+                            _map_paragraph_words(
+                                legacy_toks,
+                                norm_words[para_clean_start:],
+                                para_clean_start,
+                            )
                         )
-                    )
+                else:
+                    para_n = len(norm_words) - para_clean_start
+                    if para_n:
+                        legacy_to_clean.extend(range(para_clean_start, para_clean_start + para_n))
 
                 if p_sent_ids:
                     paragraphs.append(
@@ -625,6 +661,7 @@ class NgramIndex:
 
     def __init__(self, novel: ParsedNovel) -> None:
         self.novel = novel
+        novel.ensure_skel_words()
         nw = novel.norm_words
         tri: dict[tuple[str, str, str], list[int]] = defaultdict(list)
         bi: dict[tuple[str, str], list[int]] = defaultdict(list)
@@ -649,7 +686,7 @@ class NgramIndex:
         q_norm = tokenize_norm(transcript)
         if len(q_norm) < 6:
             return -1, 0.0, 0
-        q_skel = [russian_skeleton(t) for t in q_norm]
+        q_skel = [russian_skeleton(t, normalized=True) for t in q_norm]
 
         # Try full clip, plus halves if straddling a chapter heading/pause
         probes = [(q_norm, q_skel)]
@@ -838,8 +875,14 @@ class DuskyWorkerClient:
         if not self.worker_bin.is_file():
             raise RuntimeError(f"dusky_worker not found at {self.worker_bin}")
         self._td = tempfile.TemporaryDirectory(prefix="karamazov_vk_")
-        env = dict(os.environ)
-        env.pop("VK_ICD_FILENAMES", None)
+        base_env = dict(os.environ)
+        for k in (
+            "VK_ICD_FILENAMES",
+            "VK_DRIVER_FILES",
+            "__EGL_VENDOR_LIBRARY_FILENAMES",
+            "__NV_PRIME_RENDER_OFFLOAD",
+        ):
+            base_env.pop(k, None)
 
         attempts: list[tuple[str, list[str], dict[str, str]]] = []
         nv_bdf = _discover_gpu_bdf("0x10de")
@@ -853,35 +896,41 @@ class DuskyWorkerClient:
 
         if self.prefer_gpu in ("auto", "nvidia"):
             nv_args = ["--backend", "gpu", *(["--gpu-device", nv_bdf] if nv_bdf else [])]
-            if nv_icd_inactive.is_file() and nv_egl_inactive.is_file():
-                # Preserve RTD3/D3cold on hybrid laptops using scoped temporary vendor manifests.
-                nv_icd = Path(self._td.name) / "nvidia_icd.json"
-                nv_egl = Path(self._td.name) / "10_nvidia.json"
-                shutil.copy2(nv_icd_inactive, nv_icd)
-                shutil.copy2(nv_egl_inactive, nv_egl)
-                nv_env = dict(env)
-                nv_env["VK_DRIVER_FILES"] = str(nv_icd)
-                nv_env["__EGL_VENDOR_LIBRARY_FILENAMES"] = str(nv_egl)
-                nv_env["__NV_PRIME_RENDER_OFFLOAD"] = "1"
-                attempts.append(("NVIDIA Vulkan", nv_args, nv_env))
+            # Preserve RTD3/D3cold on hybrid laptops using scoped temporary vendor manifests.
+            nv_icd_path: Path | None = None
+            if nv_icd_inactive.is_file():
+                nv_icd_path = Path(self._td.name) / "nvidia_icd.json"
+                shutil.copy2(nv_icd_inactive, nv_icd_path)
             elif nv_icd_active.is_file():
-                nv_env = dict(env)
-                nv_env["VK_DRIVER_FILES"] = str(nv_icd_active)
-                if nv_egl_active.is_file():
-                    nv_env["__EGL_VENDOR_LIBRARY_FILENAMES"] = str(nv_egl_active)
+                nv_icd_path = nv_icd_active
+
+            nv_egl_path: Path | None = None
+            if nv_egl_inactive.is_file():
+                nv_egl_path = Path(self._td.name) / "10_nvidia.json"
+                shutil.copy2(nv_egl_inactive, nv_egl_path)
+            elif nv_egl_active.is_file():
+                nv_egl_path = nv_egl_active
+
+            if nv_icd_path is not None:
+                nv_env = dict(base_env)
+                nv_env["VK_DRIVER_FILES"] = str(nv_icd_path)
+                if nv_egl_path is not None:
+                    nv_env["__EGL_VENDOR_LIBRARY_FILENAMES"] = str(nv_egl_path)
                 nv_env["__NV_PRIME_RENDER_OFFLOAD"] = "1"
                 attempts.append(("NVIDIA Vulkan", nv_args, nv_env))
 
         if self.prefer_gpu in ("auto", "nvidia", "intel"):
             igpu_bdf = intel_bdf or amd_bdf
             igpu_args = ["--backend", "gpu", *(["--gpu-device", igpu_bdf] if igpu_bdf else [])]
-            attempts.append(("Integrated/Default Vulkan", igpu_args, env))
-        attempts.append(("CPU", ["--backend", "cpu"], env))
+            attempts.append(("Integrated/Default Vulkan", igpu_args, dict(base_env)))
+        attempts.append(("CPU", ["--backend", "cpu"], dict(base_env)))
 
         last_err = ""
-        for label, extra_args, run_env in attempts:
+        for idx_att, (label, extra_args, run_env) in enumerate(attempts):
             parent, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_CLOEXEC)
             child.set_inheritable(True)
+            parent.settimeout(60.0)
+            stderr_path = Path(self._td.name) / f"worker_{idx_att}.stderr"
             cmd = [
                 str(self.worker_bin),
                 "--config", str(self.config_path),
@@ -889,28 +938,54 @@ class DuskyWorkerClient:
                 "--ppid", str(os.getpid()),
                 *extra_args,
             ]
-            proc = subprocess.Popen(
-                cmd,
-                cwd=self.app_dir,
-                env=run_env,
-                close_fds=True,
-                pass_fds=(child.fileno(),),
-                stderr=subprocess.DEVNULL,
-            )
+            with stderr_path.open("wb") as err_f:
+                proc = subprocess.Popen(
+                    cmd,
+                    cwd=self.app_dir,
+                    env=run_env,
+                    close_fds=True,
+                    pass_fds=(child.fileno(),),
+                    stderr=err_f,
+                )
             child.close()
             rf = parent.makefile("r", encoding="utf-8")
-            line = rf.readline()
+            try:
+                line = rf.readline()
+            except (TimeoutError, OSError) as exc:
+                line = ""
+                last_err = f"{label}: startup read failed ({exc})"
             if not line:
-                last_err = f"{label}: worker exited early"
+                stderr_tail = ""
+                try:
+                    stderr_tail = stderr_path.read_text(encoding="utf-8", errors="ignore").strip()[-300:]
+                except OSError:
+                    pass
+                if not last_err.startswith(f"{label}:"):
+                    last_err = f"{label}: worker exited early"
+                if stderr_tail:
+                    last_err = f"{last_err} | {stderr_tail}"
                 rf.close()
                 parent.close()
+                proc.terminate()
                 try:
                     proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
                 continue
-            ready = json.loads(line)
+            try:
+                ready = json.loads(line)
+            except json.JSONDecodeError as exc:
+                last_err = f"{label}: malformed ready JSON ({exc})"
+                rf.close()
+                parent.close()
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+                continue
             if ready.get("ok"):
                 self._proc = proc
                 self._sock = parent
@@ -929,7 +1004,7 @@ class DuskyWorkerClient:
 
         raise RuntimeError(f"Failed to start dusky_worker on any backend: {last_err}")
 
-    def transcribe_pcm(self, pcm_path: Path) -> str:
+    def transcribe_pcm(self, pcm_path: Path) -> str | None:
         assert self._sock is not None and self._rf is not None
         n_samples = pcm_path.stat().st_size // 2
         if n_samples <= 0:
@@ -953,14 +1028,20 @@ class DuskyWorkerClient:
                 [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [af.fileno()]))],
             )
         while True:
-            ln = self._rf.readline()
+            try:
+                ln = self._rf.readline()
+            except TimeoutError as exc:
+                raise RuntimeError("dusky_worker timed out mid-transcription") from exc
             if not ln:
                 raise RuntimeError("dusky_worker disconnected mid-transcription")
             obj = json.loads(ln)
             if obj.get("event") == "progress":
                 continue
+            resp_id = obj.get("request_id")
+            if resp_id is not None and resp_id != rid:
+                continue
             if not obj.get("ok"):
-                return ""
+                return None
             return str(obj.get("text") or "").strip()
 
     def close(self) -> None:
@@ -1011,7 +1092,10 @@ def _extract_pcm_clip(
         "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le",
         str(out_path),
     ]
-    r = subprocess.run(cmd, check=False)
+    try:
+        r = subprocess.run(cmd, check=False, timeout=60)
+    except subprocess.TimeoutExpired:
+        return False
     return r.returncode == 0 and out_path.is_file() and out_path.stat().st_size > 1600
 
 
@@ -1224,23 +1308,25 @@ def _resolve_location(
     is_mobile: bool,
     pending_loc: str | None,
     pending_streak: int,
-) -> tuple[str, str | None, int]:
+    para_idx: int,
+    pending_para_idx: int,
+) -> tuple[str, str | None, int, int]:
     """Resolve backdrop strictly from unquoted narration with cell-lock and 2-para Tier B hysteresis."""
     if not is_mobile or not unquoted_text.strip():
-        return current_loc, None, 0
+        return current_loc, pending_loc, pending_streak, pending_para_idx
     text = unquoted_text.replace("’", "'")
 
     if current_loc == "monastery_cell":
         for loc_id, pat in _LOCATION_TIER_A:
             if loc_id not in ("monastery_cell", "monastery_hermitage") and _has_arrival_match(text, pat):
-                return loc_id, None, 0
+                return loc_id, None, 0, -1
         if _CELL_EXIT_RE.search(text):
-            return "monastery_hermitage", None, 0
-        return current_loc, None, 0
+            return "monastery_hermitage", None, 0, -1
+        return current_loc, None, 0, -1
 
     for loc_id, pat in _LOCATION_TIER_A:
         if _has_arrival_match(text, pat):
-            return loc_id, None, 0
+            return loc_id, None, 0, -1
 
     for loc_id, pat in _LOCATION_TIER_B:
         if loc_id == "snegiryov_cottage" and current_loc in (
@@ -1251,14 +1337,16 @@ def _resolve_location(
             continue
         if _has_arrival_match(text, pat):
             if loc_id == current_loc:
-                return current_loc, None, 0
+                return current_loc, None, 0, -1
             if loc_id == pending_loc:
+                if para_idx == pending_para_idx:
+                    return current_loc, pending_loc, pending_streak, pending_para_idx
                 if pending_streak + 1 >= 2:
-                    return loc_id, None, 0
-                return current_loc, loc_id, pending_streak + 1
-            return current_loc, loc_id, 1
+                    return loc_id, None, 0, -1
+                return current_loc, loc_id, pending_streak + 1, para_idx
+            return current_loc, loc_id, 1, para_idx
 
-    return current_loc, None, 0
+    return current_loc, pending_loc, pending_streak, pending_para_idx
 
 
 _LEADING_SUBORD_RE = re.compile(
@@ -1307,6 +1395,28 @@ _PRONOUN_CONTINUITY_RE = re.compile(
     r"the\s+brother|the\s+servant|the\s+general(?:'s|’s)\s+widow)\b",
     re.IGNORECASE,
 )
+_CLAUSE_SPLIT_RE = re.compile(r"[;:—–]")
+_SENT_CLAUSE_SEP_RE = re.compile(
+    r"[;—–]|,\s+(?:and|but|yet|so|for|while|though|although|however|meanwhile)\b",
+    re.IGNORECASE,
+)
+_LEADING_ADVERB_COMMA_RE = re.compile(
+    r"^\s*[\"'“‘(\[]*(?:and|but|yet|so|then|for|or|nor|however|meanwhile|suddenly|now|"
+    r"presently|soon|finally|indeed|perhaps|still|nevertheless|moreover|besides|also|"
+    r"even|only|at\s+last|at\s+once|in\s+fact|of\s+course)\s*$",
+    re.IGNORECASE,
+)
+_VOCATIVE_FINAL_PREFIX_RE = re.compile(r",\s*(?:my\s+dear\s+|dear\s+)?$", re.IGNORECASE)
+_VOCATIVE_FINAL_TAIL_RE = re.compile(r"^\s*[!?.…—–]*$")
+_VOCATIVE_APPOSITIVE_RE = re.compile(
+    r"\b(?:my|his|her|our|your|their|the|this|that|a|an)\s+"
+    r"(?:(?:dear|poor|old|young|little|eldest|elder|younger|youngest|late|own|good|only|foster|former|fellow)\s+){0,2}"
+    r"(?:son|daughter|brother|sister|father|mother|wife|husband|fianc[ée]e?|friend|cousin|"
+    r"relative|servant|maid|cook|valet|mentor|elder|novice|patron|ward|child|boy|girl|man|"
+    r"woman|neighbor|neighbour|guest|host|client|rival|enemy|ally|master|mistress|doctor|"
+    r"captain|officer|monk|pupil|teacher|lodger|orderly|widow),\s*(?:my\s+dear\s+|dear\s+)?$",
+    re.IGNORECASE,
+)
 
 
 class CharacterSceneCompiler:
@@ -1315,25 +1425,33 @@ class CharacterSceneCompiler:
     def __init__(self, characters_json: Path) -> None:
         raw = json.loads(characters_json.read_text(encoding="utf-8"))
         self.characters = raw["characters"]
-        self.char_by_id = {c["id"]: c for c in self.characters}
         self.circle_of = {c["id"]: c["circle"] for c in self.characters}
         self.priority = {c["id"]: int(c.get("priority", 50)) for c in self.characters}
 
-        # Build connection affinity graph from character connection blurbs
+        # Build symmetric connection affinity graph from structured relationships (with blurb fallback)
         self.affinity: dict[str, set[str]] = {c["id"]: set() for c in self.characters}
-        for c in self.characters:
-            blob = " ".join(c.get("connections", [])).lower()
-            for other in self.characters:
-                if other["id"] == c["id"]:
-                    continue
-                check_terms = [other["short_name"].lower().split("(")[0].strip()]
-                check_terms.extend(n.lower() for n in other.get("nicknames", [])[:2])
-                if any(len(t) >= 4 and t in blob for t in check_terms):
-                    self.affinity[c["id"]].add(other["id"])
-                    self.affinity[other["id"]].add(c["id"])
+        rels = raw.get("relationships", [])
+        if rels:
+            for rel in rels:
+                a = rel.get("a")
+                b = rel.get("b")
+                if a in self.affinity and b in self.affinity and a != b:
+                    self.affinity[a].add(b)
+                    self.affinity[b].add(a)
+        else:
+            for c in self.characters:
+                blob = " ".join(c.get("connections", [])).lower()
+                for other in self.characters:
+                    if other["id"] == c["id"]:
+                        continue
+                    check_terms = [other["short_name"].lower().split("(")[0].strip()]
+                    check_terms.extend(n.lower() for n in other.get("nicknames", [])[:2])
+                    if any(len(t) >= 4 and t in blob for t in check_terms):
+                        self.affinity[c["id"]].add(other["id"])
+                        self.affinity[other["id"]].add(c["id"])
 
-        # Compile longest-span-first phrase matcher
-        alias_map: dict[tuple[str, ...], list[AliasRule]] = defaultdict(list)
+        # Compile longest-span-first phrase matcher (deduplicated per (toks, char_id) by strongest tier)
+        best_rule: dict[tuple[tuple[str, ...], str], AliasRule] = {}
         for c in self.characters:
             cid = c["id"]
             m = c.get("match", {})
@@ -1346,23 +1464,30 @@ class CharacterSceneCompiler:
                     # Never let single ultra-generic words pollute matching
                     if len(toks) == 1 and toks[0] in ("father", "elder", "officer", "doctor"):
                         continue
-                    alias_map[toks].append(AliasRule(toks, cid, norm_kind))
+                    key = (toks, cid)
+                    prev_r = best_rule.get(key)
+                    if prev_r is None or _KIND_RANK[norm_kind] > _KIND_RANK[prev_r.kind]:
+                        best_rule[key] = AliasRule(toks, cid, norm_kind)
+
+        alias_map: dict[tuple[str, ...], list[AliasRule]] = defaultdict(list)
+        for rule in best_rule.values():
+            alias_map[rule.tokens].append(rule)
+        for rules in alias_map.values():
+            rules.sort(key=lambda r: (-_KIND_RANK[r.kind], -self.priority[r.char_id], r.char_id))
 
         self.alias_map = alias_map
         self.by_first_tok: dict[str, list[tuple[str, ...]]] = defaultdict(list)
         for toks in alias_map:
             self.by_first_tok[toks[0]].append(toks)
         for k in self.by_first_tok:
-            self.by_first_tok[k].sort(key=len, reverse=True)
+            self.by_first_tok[k].sort(key=lambda t: (-len(t), t))
 
-    def _find_mentions_in_text(
+    def _scan_candidate_mentions(
         self,
         text: str,
         quote_ranges: tuple[tuple[int, int], ...],
-        chapter_bindings: dict[str, str],
-        in_scene: list[str],
-    ) -> list[dict]:
-        """Return list of {start, end, char_id, text, kind, in_quote} strictly longest-match."""
+    ) -> list[tuple[int, int, str, bool, bool, tuple[str, ...], list[AliasRule]]]:
+        """Tokenize and locate longest-match alias rule spans once per sentence."""
         tok_matches = list(_TOKEN_RE.finditer(text))
         if not tok_matches:
             return []
@@ -1374,10 +1499,7 @@ class CharacterSceneCompiler:
             tok_is_poss.append(is_poss)
             tok_norms.append(norm_word(raw_tok[:-2] if is_poss else raw_tok))
 
-        def _in_quote(pos: int) -> bool:
-            return any(qs <= pos < qe for qs, qe in quote_ranges)
-
-        mentions: list[dict] = []
+        candidates: list[tuple[int, int, str, bool, bool, tuple[str, ...], list[AliasRule]]] = []
         i = 0
         n = len(tok_norms)
         while i < n:
@@ -1398,7 +1520,7 @@ class CharacterSceneCompiler:
                 continue
 
             rules = self.alias_map[matched_toks]
-            has_strong = any(r.kind == "strong" for r in rules)
+            has_strong = rules[0].kind == "strong"
 
             # Shield 1: drop bare patronymics (but never strong surnames).
             last_tok = tok_norms[i + matched_len - 1]
@@ -1417,33 +1539,57 @@ class CharacterSceneCompiler:
                 i += 2
                 continue
 
-            chosen = self._disambiguate(rules, matched_toks, chapter_bindings, in_scene)
-            if chosen is not None:
-                st = tok_matches[i].start()
-                last_idx = i + matched_len - 1
-                en = tok_matches[last_idx].end() - (2 if tok_is_poss[last_idx] else 0)
-                if chosen.kind == "strong":
-                    if len(matched_toks) >= 2 and matched_toks[0] not in (
-                        "father", "elder", "madame", "mrs", "mr", "pan",
-                        "captain", "staff", "doctor", "lieutenant",
-                    ):
-                        chapter_bindings[matched_toks[0]] = chosen.char_id
-                    if chosen.char_id in _CANONICAL_FIRST_BINDINGS:
-                        chapter_bindings[_CANONICAL_FIRST_BINDINGS[chosen.char_id]] = chosen.char_id
-
-                mentions.append(
-                    {
-                        "start": st,
-                        "end": en,
-                        "char_id": chosen.char_id,
-                        "text": text[st:en],
-                        "kind": chosen.kind,
-                        "in_quote": _in_quote(st),
-                        "is_poss": tok_is_poss[last_idx],
-                    }
-                )
+            st = tok_matches[i].start()
+            last_idx = i + matched_len - 1
+            en = tok_matches[last_idx].end() - (2 if tok_is_poss[last_idx] else 0)
+            in_q = any(qs <= st < qe for qs, qe in quote_ranges)
+            candidates.append(
+                (st, en, text[st:en], in_q, tok_is_poss[last_idx], matched_toks, rules)
+            )
             i += matched_len
+        return candidates
+
+    def _resolve_candidate_mentions(
+        self,
+        candidates: list[tuple[int, int, str, bool, bool, tuple[str, ...], list[AliasRule]]],
+        chapter_bindings: dict[str, str],
+        in_scene: list[str],
+    ) -> list[dict]:
+        """Disambiguate pre-scanned alias spans against live bindings and scene state."""
+        mentions: list[dict] = []
+        for st, en, snippet, in_q, is_poss, matched_toks, rules in candidates:
+            chosen = self._disambiguate(rules, matched_toks, chapter_bindings, in_scene)
+            if chosen is None:
+                continue
+            if chosen.kind == "strong":
+                if len(matched_toks) >= 2 and matched_toks[0] not in _NON_BINDING_PREFIXES:
+                    chapter_bindings[matched_toks[0]] = chosen.char_id
+                if chosen.char_id in _CANONICAL_FIRST_BINDINGS:
+                    for bind_key in _CANONICAL_FIRST_BINDINGS[chosen.char_id]:
+                        chapter_bindings[bind_key] = chosen.char_id
+            mentions.append(
+                {
+                    "start": st,
+                    "end": en,
+                    "char_id": chosen.char_id,
+                    "text": snippet,
+                    "kind": chosen.kind,
+                    "in_quote": in_q,
+                    "is_poss": is_poss,
+                }
+            )
         return mentions
+
+    def _find_mentions_in_text(
+        self,
+        text: str,
+        quote_ranges: tuple[tuple[int, int], ...],
+        chapter_bindings: dict[str, str],
+        in_scene: list[str],
+    ) -> list[dict]:
+        """Return list of {start, end, char_id, text, kind, in_quote} strictly longest-match."""
+        candidates = self._scan_candidate_mentions(text, quote_ranges)
+        return self._resolve_candidate_mentions(candidates, chapter_bindings, in_scene)
 
     def _disambiguate(
         self,
@@ -1458,10 +1604,9 @@ class CharacterSceneCompiler:
                 return None
             return r
 
-        # Filter to strongest kind available
-        kind_rank = {"strong": 3, "first": 2, "title": 1, "ambiguous": 0}
-        top_rank = max(kind_rank[r.kind] for r in rules)
-        best = [r for r in rules if kind_rank[r.kind] == top_rank]
+        # Filter to strongest kind available (rules are pre-sorted by kind rank)
+        top_rank = _KIND_RANK[rules[0].kind]
+        best = [r for r in rules if _KIND_RANK[r.kind] == top_rank]
         if len(best) == 1:
             r = best[0]
             if r.kind == "ambiguous" and r.char_id not in in_scene:
@@ -1477,7 +1622,7 @@ class CharacterSceneCompiler:
         # 2. Currently in-scene candidate
         in_scene_hits = [r for r in best if r.char_id in in_scene]
         if in_scene_hits:
-            return max(in_scene_hits, key=lambda r: self.priority[r.char_id])
+            return min(in_scene_hits, key=lambda r: (-self.priority[r.char_id], r.char_id))
 
         # For ambiguous-only groups, don't hallucinate someone if unbound and off-stage
         if top_rank == 0:
@@ -1485,15 +1630,15 @@ class CharacterSceneCompiler:
 
         # 3. Circle / connection affinity with active scene
         if in_scene:
-            def _aff_score(r: AliasRule) -> tuple[int, int]:
+            def _aff_score(r: AliasRule) -> tuple[int, int, str]:
                 cid = r.char_id
                 aff = sum(1 for s in in_scene if s in self.affinity[cid])
                 circ = sum(1 for s in in_scene if self.circle_of[s] == self.circle_of[cid])
-                return (aff * 2 + circ, self.priority[cid])
-            return max(best, key=_aff_score)
+                return (-(aff * 2 + circ), -self.priority[cid], cid)
+            return min(best, key=_aff_score)
 
         # 4. Priority tie-break
-        return max(best, key=lambda r: self.priority[r.char_id])
+        return min(best, key=lambda r: (-self.priority[r.char_id], r.char_id))
 
     @staticmethod
     def _enclosing_quote(
@@ -1536,11 +1681,10 @@ class CharacterSceneCompiler:
             after_s = q_after.lstrip()
             if not after_s or after_s[0] in (",", "!", "?", "—", "–", "…"):
                 return True
-        # Quote-final vocative: "What do you think, Alyosha?"
-        if re.search(r",\s*(?:my\s+dear\s+|dear\s+)?$", q_before, re.IGNORECASE):
-            if re.match(r"^\s*[!?.…—–]*$", q_after):
+        # Quote-final / parenthetical vocative (excluding appositives like "his brother, Alyosha,")
+        if _VOCATIVE_FINAL_PREFIX_RE.search(q_before) and not _VOCATIVE_APPOSITIVE_RE.search(q_before):
+            if _VOCATIVE_FINAL_TAIL_RE.match(q_after):
                 return True
-            # Parenthetical vocative: "I tell you, Mitya, it is true."
             if q_after.lstrip().startswith(","):
                 return True
         return False
@@ -1560,13 +1704,15 @@ class CharacterSceneCompiler:
         if not prefix.strip():
             return True
         # Split on strong clause boundaries first
-        tail = re.split(r"[;:—–]", prefix)[-1]
+        tail = _CLAUSE_SPLIT_RE.split(prefix)[-1]
         if "," not in tail:
             return bool(_SUBJECT_LEADIN_RE.match(tail))
-        # Allow main-clause subject right after a leading subordinate clause or coordinator
+        # Allow main-clause subject right after a leading adverb, subordinate clause, or coordinator
         first_comma = tail.find(",")
         before_first = tail[:first_comma]
         after_last = tail.rsplit(",", 1)[-1]
+        if _LEADING_ADVERB_COMMA_RE.match(before_first) and _SUBJECT_LEADIN_RE.match(after_last):
+            return True
         if _LEADING_SUBORD_RE.match(before_first) and _SUBJECT_LEADIN_RE.match(after_last):
             return True
         if _COORD_AFTER_COMMA_RE.match(after_last) and _SUBJECT_LEADIN_RE.match(after_last):
@@ -1592,34 +1738,45 @@ class CharacterSceneCompiler:
     def _score_sentence_mentions(
         self,
         text: str,
+        unquoted: str,
         quote_ranges: tuple[tuple[int, int], ...],
         hits: list[dict],
         para_quoted_ratio: float,
-        mention_m: re.Match | None,
+        s_dial_ratio: float,
+        mention_starts: list[int],
         speech_positions: list[int],
-        sent_has_exit: bool,
+        strict_speech_positions: list[int],
+        exit_starts: list[int],
     ) -> dict:
         """Compute syntactic/discourse weights for every entity hit in one sentence."""
         unq_raw: dict[str, list[tuple[float, bool]]] = defaultdict(list)
         pres_raw: dict[str, list[float]] = defaultdict(list)
+        narr_pres_raw: dict[str, list[float]] = defaultdict(list)
         qtopic_raw: dict[str, list[float]] = defaultdict(list)
         speech_tagged: list[str] = []
         mentioned_only: list[str] = []
         exit_cids: set[str] = set()
+        exit_subject_cands: list[tuple[int, str]] = []
+
+        active_speech_pos = (
+            speech_positions
+            if (s_dial_ratio > 0.0 or para_quoted_ratio >= 0.12)
+            else strict_speech_positions
+        )
 
         for h in hits:
             cid = h["char_id"]
             st = h["start"]
             en = h["end"]
             is_poss = bool(h.get("is_poss", False))
-            strong_mult = 1.15 if h["kind"] == "strong" else 1.0
+            strong_mult = 1.15 if h["kind"] in ("strong", "first") else 1.0
             in_dialogue_quote = h["in_quote"] and not self._is_scare_quote(
                 quote_ranges, st, para_quoted_ratio
             )
 
             if in_dialogue_quote:
                 if self._is_vocative_in_quote(text, quote_ranges, st, en):
-                    pres_raw[cid].append(1.15)
+                    pres_raw[cid].append(1.0)
                     qtopic_raw[cid].append(0.65 * strong_mult)
                 else:
                     qtopic_raw[cid].append(1.0 * strong_mult)
@@ -1627,21 +1784,34 @@ class CharacterSceneCompiler:
                 continue
 
             # Unquoted narration (or short scare-quoted sobriquet inside narration)
-            is_speech_tag = bool(
-                speech_positions and any(abs(st - sp) <= 45 for sp in speech_positions)
-            )
-            is_post_mention = mention_m is not None and st > mention_m.start()
-            is_leading_sub = self._is_leading_subordinate(text, st, en)
             is_prep = bool(_PREP_BEFORE_RE.search(text[:st]))
+            is_speech_tag = False
+            if active_speech_pos and not is_poss and not is_prep:
+                for sp in active_speech_pos:
+                    if abs(st - sp) <= 45:
+                        lo, hi = (en, sp) if st < sp else (sp, st)
+                        if ";" not in unquoted[lo:hi] and not any(
+                            qs >= lo and qe <= hi for qs, qe in quote_ranges
+                        ):
+                            is_speech_tag = True
+                            break
 
-            if is_speech_tag and not is_poss:
+            is_main_subj = self._is_main_clause_subject(text, st)
+            is_post_mention = False
+            if mention_starts and not is_main_subj:
+                for ms in mention_starts:
+                    if 0 < st - ms <= 60 and _SENT_CLAUSE_SEP_RE.search(unquoted[ms:st]) is None:
+                        is_post_mention = True
+                        break
+            is_leading_sub = self._is_leading_subordinate(text, st, en)
+
+            if is_speech_tag:
                 w_focus = 2.2 * strong_mult
                 w_pres = 2.4 * strong_mult
                 is_peripheral = False
                 if cid not in speech_tagged:
                     speech_tagged.append(cid)
-                if sent_has_exit:
-                    exit_cids.add(cid)
+                exit_subject_cands.append((en, cid))
             elif is_post_mention:
                 w_focus = 0.40 * strong_mult
                 w_pres = 0.0
@@ -1659,22 +1829,34 @@ class CharacterSceneCompiler:
                 w_focus = 0.75 * strong_mult
                 w_pres = 0.75 * strong_mult
                 is_peripheral = False
-            elif self._is_main_clause_subject(text, st):
+            elif is_main_subj:
                 w_focus = 1.80 * strong_mult
                 w_pres = 1.80 * strong_mult
                 is_peripheral = False
-                if sent_has_exit:
-                    exit_cids.add(cid)
+                exit_subject_cands.append((en, cid))
             else:
                 w_focus = 1.05 * strong_mult
                 w_pres = 1.05 * strong_mult
                 is_peripheral = False
-                if sent_has_exit:
-                    exit_cids.add(cid)
+                exit_subject_cands.append((en, cid))
 
             unq_raw[cid].append((w_focus, is_peripheral))
             if w_pres > 0.0:
                 pres_raw[cid].append(w_pres)
+                narr_pres_raw[cid].append(w_pres)
+
+        # Attribute each exit verb strictly to the nearest preceding clause subject within 45 chars
+        if exit_starts and exit_subject_cands:
+            for ex in exit_starts:
+                best_cid: str | None = None
+                best_en = -1
+                for hit_en, cid in exit_subject_cands:
+                    if hit_en <= ex and (ex - hit_en) <= 45 and hit_en > best_en:
+                        if _SENT_CLAUSE_SEP_RE.search(unquoted[hit_en:ex]) is None:
+                            best_en = hit_en
+                            best_cid = cid
+                if best_cid is not None:
+                    exit_cids.add(best_cid)
 
         def _combine_diminishing(vals: list[float]) -> float:
             if not vals:
@@ -1692,6 +1874,7 @@ class CharacterSceneCompiler:
             focus_w[cid] = base
 
         presence_w = {cid: _combine_diminishing(vals) for cid, vals in pres_raw.items()}
+        narr_presence_w = {cid: _combine_diminishing(vals) for cid, vals in narr_pres_raw.items()}
         quote_topic_w = {cid: _combine_diminishing(vals) for cid, vals in qtopic_raw.items()}
         if len(quote_topic_w) == 1:
             only_cid = next(iter(quote_topic_w))
@@ -1700,11 +1883,12 @@ class CharacterSceneCompiler:
         return {
             "focus_w": focus_w,
             "presence_w": presence_w,
+            "narr_presence_w": narr_presence_w,
             "quote_topic_w": quote_topic_w,
             "speech_tagged": speech_tagged,
             "mentioned_only": list(dict.fromkeys(mentioned_only)),
             "exit_cids": exit_cids,
-            "has_pronoun_continuity": (not hits) and bool(_PRONOUN_CONTINUITY_RE.search(text)),
+            "has_pronoun_continuity": (not hits) and bool(_PRONOUN_CONTINUITY_RE.search(unquoted)),
         }
 
     def compile(
@@ -1752,6 +1936,7 @@ class CharacterSceneCompiler:
                 current_location, is_mobile_chapter = "town_overview", False
             pending_loc: str | None = None
             pending_loc_streak = 0
+            pending_para_idx = -1
 
             # Build chapter sentence stream + Pass 1 preliminary scan (isolated bindings;
             # used strictly for rolling dialogue-mode detection and causal lookahead confirmation).
@@ -1766,44 +1951,54 @@ class CharacterSceneCompiler:
                     p1_recent = []
                     pending_loc = None
                     pending_loc_streak = 0
+                    pending_para_idx = -1
 
                 para_unquoted = _unquoted_text(para.text, para.quote_ranges)
                 para_has_strict_speech = bool(_STRICT_SPEECH_VERB_RE.search(para_unquoted))
-                current_location, pending_loc, pending_loc_streak = _resolve_location(
-                    para_unquoted,
-                    current_location,
-                    is_mobile=is_mobile_chapter,
-                    pending_loc=pending_loc,
-                    pending_streak=pending_loc_streak,
-                )
 
                 para_rec_indices: list[int] = []
                 for pos_in_para, sid in enumerate(para.sent_ids):
                     s = novel.sentences[sid]
                     st, en = sent_times[sid]
                     unquoted = _unquoted_text(s.text, s.quote_ranges)
-                    mention_m = _MENTION_VERB_RE.search(unquoted)
-                    sent_has_exit = bool(_EXIT_VERB_RE.search(unquoted))
+                    current_location, pending_loc, pending_loc_streak, pending_para_idx = _resolve_location(
+                        unquoted,
+                        current_location,
+                        is_mobile=is_mobile_chapter,
+                        pending_loc=pending_loc,
+                        pending_streak=pending_loc_streak,
+                        para_idx=para.para_idx,
+                        pending_para_idx=pending_para_idx,
+                    )
+                    mention_starts = [mm.start() for mm in _MENTION_VERB_RE.finditer(unquoted)]
+                    exit_starts = [em.start() for em in _EXIT_VERB_RE.finditer(unquoted)]
                     speech_positions = [sm.start() for sm in _SPEECH_VERB_RE.finditer(unquoted)]
-                    sent_has_strict = bool(_STRICT_SPEECH_VERB_RE.search(unquoted))
+                    strict_speech_positions = [
+                        sm.start() for sm in _STRICT_SPEECH_VERB_RE.finditer(unquoted)
+                    ]
+                    sent_has_strict = bool(strict_speech_positions)
                     s_dial_ratio = self._sent_dialogue_ratio(
                         s.text, s.quote_ranges, para.quoted_ratio
                     )
 
-                    p1_hits = self._find_mentions_in_text(
-                        s.text, s.quote_ranges, p1_bindings, p1_recent
+                    cand_mentions = self._scan_candidate_mentions(s.text, s.quote_ranges)
+                    p1_hits = self._resolve_candidate_mentions(
+                        cand_mentions, p1_bindings, p1_recent
                     )
                     p1_scored = self._score_sentence_mentions(
                         s.text,
+                        unquoted,
                         s.quote_ranges,
                         p1_hits,
                         para.quoted_ratio,
-                        mention_m,
+                        s_dial_ratio,
+                        mention_starts,
                         speech_positions,
-                        sent_has_exit,
+                        strict_speech_positions,
+                        exit_starts,
                     )
                     for h in p1_hits:
-                        if h["kind"] in ("strong", "first"):
+                        if not h["in_quote"] and h["kind"] in ("strong", "first"):
                             cid = h["char_id"]
                             if cid in p1_recent:
                                 p1_recent.remove(cid)
@@ -1824,15 +2019,23 @@ class CharacterSceneCompiler:
                             "is_para_start": pos_in_para == 0,
                             "para_rec_indices": para_rec_indices,
                             "para_has_strict_speech": para_has_strict_speech,
-                            "mention_m": mention_m,
-                            "sent_has_exit": sent_has_exit,
+                            "unquoted": unquoted,
+                            "mention_starts": mention_starts,
+                            "exit_starts": exit_starts,
                             "speech_positions": speech_positions,
+                            "strict_speech_positions": strict_speech_positions,
                             "sent_has_strict": sent_has_strict,
                             "s_dial_ratio": s_dial_ratio,
                             "location_id": current_location,
+                            "cand_mentions": cand_mentions,
                             "p1_scored": p1_scored,
                         }
                     )
+
+                if pending_loc is not None and pending_para_idx != para.para_idx:
+                    pending_loc = None
+                    pending_loc_streak = 0
+                    pending_para_idx = -1
 
             # Pass 2: strictly causal sentence-level dual-salience state machine
             chapter_bindings: dict[str, str] = {}
@@ -1842,6 +2045,8 @@ class CharacterSceneCompiler:
             last_spoke_s: dict[str, float] = {}
             mentioned_until: dict[str, float] = {}
             active_in_scene: list[str] = []
+            prev_display: list[str] = []
+            prev_monologue_topic: str | None = None
             current_speaker: str | None = None
             last_speaker: str | None = None
             speaker_hold_start_s = 0.0
@@ -1878,11 +2083,13 @@ class CharacterSceneCompiler:
                 cur = ch_recs[rec_i]
                 cur_st = cur["st"]
                 cur_seg = cur["seg_id"]
+                cur_pidx = cur["para"].para_idx
                 q_weighted = 0.0
                 dur_total = 0.0
                 has_strict = False
                 speech_turns = 0
-                seen_para_turn: set[int] = set()
+                last_b_pidx = -1
+                cur_pidx_counted = False
 
                 # Scan backward up to 60s within same scene segment
                 j = rec_i
@@ -1896,12 +2103,15 @@ class CharacterSceneCompiler:
                     if r["sent_has_strict"]:
                         has_strict = True
                     pidx = r["para"].para_idx
-                    if r["p1_scored"]["speech_tagged"] and pidx not in seen_para_turn:
-                        seen_para_turn.add(pidx)
+                    if r["p1_scored"]["speech_tagged"] and pidx != last_b_pidx:
+                        last_b_pidx = pidx
                         speech_turns += 1
+                        if pidx == cur_pidx:
+                            cur_pidx_counted = True
                     j -= 1
 
                 # Scan forward up to 25s within same scene segment (mode signal only; zero entity leakage)
+                last_f_pidx = cur_pidx if cur_pidx_counted else -1
                 j = rec_i + 1
                 while j < len(ch_recs):
                     r = ch_recs[j]
@@ -1913,8 +2123,8 @@ class CharacterSceneCompiler:
                     if r["sent_has_strict"]:
                         has_strict = True
                     pidx = r["para"].para_idx
-                    if r["p1_scored"]["speech_tagged"] and pidx not in seen_para_turn:
-                        seen_para_turn.add(pidx)
+                    if r["p1_scored"]["speech_tagged"] and pidx != last_f_pidx:
+                        last_f_pidx = pidx
                         speech_turns += 1
                     j += 1
 
@@ -1935,6 +2145,8 @@ class CharacterSceneCompiler:
                     last_spoke_s = {}
                     mentioned_until = {}
                     active_in_scene = []
+                    prev_display = []
+                    prev_monologue_topic = None
                     current_speaker = None
                     last_speaker = None
                     speaker_hold_start_s = st
@@ -1951,9 +2163,9 @@ class CharacterSceneCompiler:
                         else "focus"
                     )
 
-                # Extract true mentions using live active_in_scene and causal chapter_bindings
-                hits = self._find_mentions_in_text(
-                    s.text, s.quote_ranges, chapter_bindings, active_in_scene
+                # Extract true mentions using cached spans + live active_in_scene & causal chapter_bindings
+                hits = self._resolve_candidate_mentions(
+                    rec["cand_mentions"], chapter_bindings, active_in_scene
                 )
                 spans_json = json.dumps(
                     [
@@ -1973,12 +2185,15 @@ class CharacterSceneCompiler:
 
                 scored = self._score_sentence_mentions(
                     s.text,
+                    rec["unquoted"],
                     s.quote_ranges,
                     hits,
                     para.quoted_ratio,
-                    rec["mention_m"],
+                    rec["s_dial_ratio"],
+                    rec["mention_starts"],
                     rec["speech_positions"],
-                    rec["sent_has_exit"],
+                    rec["strict_speech_positions"],
+                    rec["exit_starts"],
                 )
 
                 # Continuous exponential decay (halved across pronoun-continuity sentences)
@@ -2014,6 +2229,7 @@ class CharacterSceneCompiler:
                 # Update Focus & Presence from current sentence's unquoted/vocative hits
                 focus_w = scored["focus_w"]
                 presence_w = scored["presence_w"]
+                narr_presence_w = scored["narr_presence_w"]
                 quote_topic_w = scored["quote_topic_w"]
                 speech_tagged = scored["speech_tagged"]
                 exit_cids = scored["exit_cids"]
@@ -2025,7 +2241,7 @@ class CharacterSceneCompiler:
 
                 for cid, wp in presence_w.items():
                     last_heard_s[cid] = st
-                    if cid in exit_cids and len(presence_w) == 1 and cid in active_in_scene:
+                    if cid in exit_cids and cid in active_in_scene:
                         P[cid] = 0.0
                         F[cid] = min(F.get(cid, 0.0), 0.30)
                         if current_speaker == cid:
@@ -2036,10 +2252,12 @@ class CharacterSceneCompiler:
                         p_bonus = 0.35 * _lookahead_confirm(i, cid, "presence_w")
                         P[cid] = P.get(cid, 0.0) + wp + p_bonus
 
-                # Check whether dramatic scene has any tracked physical presence
-                prev_active = list(active_in_scene)
+                # Check whether dramatic scene has any tracked physical presence (same threshold as scene cast)
+                keep_p_thresh = (
+                    THETA_KEEP_PRES_SMALL if len(active_in_scene) <= 2 else THETA_KEEP_PRES_CROWD
+                )
                 has_physical_presence = any(
-                    P.get(c, 0.0) >= (THETA_KEEP_PRES_SMALL if c in active_in_scene else THETA_ENTER_PRES)
+                    P.get(c, 0.0) >= (keep_p_thresh if c in active_in_scene else THETA_ENTER_PRES)
                     for c in P
                 ) or (current_speaker is not None and current_speaker in active_in_scene)
 
@@ -2056,12 +2274,13 @@ class CharacterSceneCompiler:
                         q_bonus = _lookahead_confirm(i, cid, "quote_topic_w")
                         F[cid] = F.get(cid, 0.0) + 0.85 * wq + 0.85 * q_bonus
 
-                eff_mode = "focus" if (current_mode == "focus" or untracked_speech) else "scene"
+                eff_mode = "focus" if (current_mode == "focus" or not has_physical_presence) else "scene"
                 active_speaking: list[str] = []
 
                 if eff_mode == "focus":
                     current_speaker = None
                     last_speaker = None
+                    prev_monologue_topic = None
                     unquoted_speaker_streak_s = 0.0
 
                     # Candidate selection with Schmitt-trigger retention
@@ -2071,8 +2290,7 @@ class CharacterSceneCompiler:
                         if sc >= (THETA_KEEP_FOCUS if c in active_in_scene else THETA_ENTER_FOCUS)
                     ]
                     eligible.sort(
-                        key=lambda c: (F.get(c, 0.0), last_heard_s.get(c, -1e9), self.priority[c]),
-                        reverse=True,
+                        key=lambda c: (-F.get(c, 0.0), -last_heard_s.get(c, -1e9), -self.priority[c], c)
                     )
 
                     target_cast: list[str] = []
@@ -2148,23 +2366,36 @@ class CharacterSceneCompiler:
                             new_cast = list(active_in_scene)
 
                     active_in_scene = new_cast[:3]
-                    mode = "focus" if active_in_scene else "narration"
+                    display_in_scene = list(active_in_scene)
+                    mode = "focus" if display_in_scene else "narration"
 
                 else:
                     # Dramatic scene mode: physical room tracking + causal speaker attribution
                     para_has_dialogue = para.quoted_ratio >= 0.12
                     sent_has_dialogue = rec["s_dial_ratio"] >= 0.08 or bool(speech_tagged)
 
-                    # Paragraph-internal speaker tag lookup ONLY for characters ALREADY on stage (zero spoilers!)
+                    # Paragraph-internal speaker tag lookup ONLY for characters ALREADY on stage (zero spoilers!);
+                    # scan backward first so later sentences don't revert to an earlier tag in the same paragraph.
                     para_incumbent_speaker: str | None = None
                     if para_has_dialogue and not speech_tagged:
-                        for pidx_rec in rec["para_rec_indices"]:
-                            for cand in ch_recs[pidx_rec]["p1_scored"]["speech_tagged"]:
-                                if cand in active_in_scene:
-                                    para_incumbent_speaker = cand
+                        para_idxs = rec["para_rec_indices"]
+                        for pidx_rec in reversed(para_idxs):
+                            if pidx_rec < i:
+                                for cand in ch_recs[pidx_rec]["p1_scored"]["speech_tagged"]:
+                                    if cand in active_in_scene:
+                                        para_incumbent_speaker = cand
+                                        break
+                                if para_incumbent_speaker is not None:
                                     break
-                            if para_incumbent_speaker is not None:
-                                break
+                        if para_incumbent_speaker is None:
+                            for pidx_rec in para_idxs:
+                                if pidx_rec > i:
+                                    for cand in ch_recs[pidx_rec]["p1_scored"]["speech_tagged"]:
+                                        if cand in active_in_scene:
+                                            para_incumbent_speaker = cand
+                                            break
+                                    if para_incumbent_speaker is not None:
+                                        break
 
                     # Update speaker state
                     if para_has_dialogue:
@@ -2177,7 +2408,9 @@ class CharacterSceneCompiler:
                             chosen_spk = para_incumbent_speaker
                         elif rec["is_para_start"]:
                             narr_cands = [
-                                c for c in presence_w if P.get(c, 0.0) >= THETA_ENTER_PRES or c in active_in_scene
+                                c
+                                for c in narr_presence_w
+                                if P.get(c, 0.0) >= THETA_ENTER_PRES or c in active_in_scene
                             ]
                             if narr_cands and (
                                 (para.quoted_ratio >= 0.25 and rec["para_has_strict_speech"])
@@ -2232,9 +2465,6 @@ class CharacterSceneCompiler:
                             F[cid] = F.get(cid, 0.0) + 0.75 * wq + 0.75 * q_bonus
 
                     # Physical scene cast selection (1–4 cards)
-                    keep_p_thresh = (
-                        THETA_KEEP_PRES_SMALL if len(active_in_scene) <= 2 else THETA_KEEP_PRES_CROWD
-                    )
                     phys_cands = [
                         c
                         for c, pv in P.items()
@@ -2243,29 +2473,14 @@ class CharacterSceneCompiler:
                     if current_speaker is not None and current_speaker not in phys_cands:
                         phys_cands.append(current_speaker)
 
-                    def _scene_rank_key(cid: str) -> tuple:
+                    def _scene_rank_key(cid: str) -> tuple[int, int, float, int, str]:
                         is_spk = 1 if cid == current_speaker else 0
                         recent_spk = 1 if (st - last_spoke_s.get(cid, -1e9)) <= 40.0 else 0
                         comp = P.get(cid, 0.0) + 0.50 * F.get(cid, 0.0)
-                        return (is_spk, recent_spk, comp, self.priority[cid])
+                        return (-is_spk, -recent_spk, -comp, -self.priority[cid], cid)
 
-                    phys_cands.sort(key=_scene_rank_key, reverse=True)
+                    phys_cands.sort(key=_scene_rank_key)
                     target_scene = phys_cands[:4]
-
-                    # Optional embedded monologue topic slot behind the pinned orator
-                    if monologue_active and len(target_scene) < 4:
-                        topic_cands = [
-                            c
-                            for c, fv in F.items()
-                            if c not in target_scene
-                            and fv >= (0.60 if c in active_in_scene else 1.55)
-                        ]
-                        if topic_cands:
-                            topic_cands.sort(
-                                key=lambda c: (F.get(c, 0.0), last_heard_s.get(c, -1e9)),
-                                reverse=True,
-                            )
-                            target_scene.append(topic_cands[0])
 
                     # Scene cast dwell & anti-ping-pong order lock
                     if not target_scene:
@@ -2331,6 +2546,28 @@ class CharacterSceneCompiler:
                             last_reorder_s = st
 
                     active_in_scene = new_scene[:4]
+
+                    # Optional embedded monologue topic slot kept strictly out of physical active_in_scene
+                    display_topic: str | None = None
+                    if monologue_active and len(active_in_scene) < 4:
+                        topic_cands = [
+                            c
+                            for c, fv in F.items()
+                            if c not in active_in_scene
+                            and fv >= (0.60 if c == prev_monologue_topic else 1.55)
+                        ]
+                        if topic_cands:
+                            topic_cands.sort(
+                                key=lambda c: (-F.get(c, 0.0), -last_heard_s.get(c, -1e9), -self.priority[c], c)
+                            )
+                            display_topic = topic_cands[0]
+                    prev_monologue_topic = display_topic
+                    display_in_scene = (
+                        [*active_in_scene, display_topic]
+                        if display_topic is not None
+                        else list(active_in_scene)
+                    )
+
                     if (
                         current_speaker is not None
                         and current_speaker in active_in_scene
@@ -2339,48 +2576,56 @@ class CharacterSceneCompiler:
                         active_speaking = [current_speaker]
                     else:
                         active_speaking = []
-                    mode = "scene" if active_in_scene else "narration"
+                    mode = "scene" if display_in_scene else "narration"
 
-                # Update Mentioned strip (strictly causal: only characters heard at/before st or just demoted)
-                for cid in set(focus_w) | set(presence_w) | set(quote_topic_w) | set(scored["mentioned_only"]):
-                    if cid not in active_in_scene:
+                # Update Mentioned strip (strictly causal & deterministic total order)
+                seen_in_sent = dict.fromkeys(
+                    (*focus_w, *presence_w, *quote_topic_w, *scored["mentioned_only"])
+                )
+                for cid in seen_in_sent:
+                    if cid not in display_in_scene:
                         mentioned_until[cid] = max(mentioned_until.get(cid, 0.0), en + 55.0)
-                for cid in prev_active:
-                    if cid not in active_in_scene:
+                for cid in prev_display:
+                    if cid not in display_in_scene:
                         mentioned_until[cid] = max(mentioned_until.get(cid, 0.0), en + 45.0)
+                prev_display = list(display_in_scene)
 
                 mentioned_until = {
                     cid: exp
                     for cid, exp in mentioned_until.items()
-                    if exp > st and cid not in active_in_scene
+                    if exp > st and cid not in display_in_scene
                 }
                 active_mentioned = [
                     cid
                     for cid, _ in sorted(
                         mentioned_until.items(),
-                        key=lambda kv: (kv[1], F.get(kv[0], 0.0)),
-                        reverse=True,
+                        key=lambda kv: (-kv[1], -F.get(kv[0], 0.0), -self.priority[kv[0]], kv[0]),
                     )
                 ][:6]
 
                 raw_spans.append(
                     {
                         "chapter_id": ch_id,
+                        "seg_id": seg,
                         "start_sec": st,
                         "end_sec": en,
                         "mode": mode,
                         "speaking": active_speaking,
-                        "in_scene": list(active_in_scene),
+                        "in_scene": display_in_scene,
                         "mentioned": active_mentioned,
                         "location_id": rec["location_id"],
                     }
                 )
 
-        # Pass 1: merge identical adjacent spans & bounded micro-narration gaps (<= 8s total, never extending speakers)
+        # Pass 1: merge identical adjacent spans & bounded micro-narration gaps (<= 8s total, never crossing seg_id)
         merged: list[dict] = []
         bridged_sec = 0.0
         for sp in raw_spans:
-            if merged and merged[-1]["chapter_id"] == sp["chapter_id"]:
+            if (
+                merged
+                and merged[-1]["chapter_id"] == sp["chapter_id"]
+                and merged[-1]["seg_id"] == sp["seg_id"]
+            ):
                 prev = merged[-1]
                 if (
                     prev["mode"] == sp["mode"]
@@ -2401,34 +2646,47 @@ class CharacterSceneCompiler:
                     and (bridged_sec + gap_dur) <= 8.0
                 ):
                     prev["end_sec"] = sp["end_sec"]
+                    if sp["mentioned"]:
+                        prev_in_set = set(prev["in_scene"])
+                        prev["mentioned"] = list(
+                            dict.fromkeys(
+                                [*prev["mentioned"], *(c for c in sp["mentioned"] if c not in prev_in_set)]
+                            )
+                        )[:6]
                     bridged_sec += gap_dur
                     continue
             merged.append(sp)
             bridged_sec = 0.0
 
-        # Pass 2: suppress brief A -> B... -> A foreground cast blips (< 15s, no unique speaker inside B)
-        cast_runs: list[tuple[int, int, int, str, tuple[str, ...]]] = []
+        # Pass 2: suppress brief A -> B... -> A foreground cast blips (< 15s, same seg_id, no unique speaker inside B)
+        cast_runs: list[tuple[int, int, int, int, str, tuple[str, ...]]] = []
         idx = 0
         while idx < len(merged):
             ch_id = merged[idx]["chapter_id"]
+            seg_id_r = merged[idx]["seg_id"]
             loc_id = merged[idx]["location_id"]
             cast_key = tuple(merged[idx]["in_scene"])
             end_idx = idx + 1
             while (
                 end_idx < len(merged)
                 and merged[end_idx]["chapter_id"] == ch_id
+                and merged[end_idx]["seg_id"] == seg_id_r
                 and merged[end_idx]["location_id"] == loc_id
                 and tuple(merged[end_idx]["in_scene"]) == cast_key
             ):
                 end_idx += 1
-            cast_runs.append((idx, end_idx, ch_id, loc_id, cast_key))
+            cast_runs.append((idx, end_idx, ch_id, seg_id_r, loc_id, cast_key))
             idx = end_idx
 
         for r_idx in range(1, len(cast_runs) - 1):
-            _, _, prev_ch, prev_loc, prev_cast = cast_runs[r_idx - 1]
-            r_start, r_end, cur_ch, cur_loc, cur_cast = cast_runs[r_idx]
-            _, _, next_ch, next_loc, next_cast = cast_runs[r_idx + 1]
+            _, _, prev_ch, prev_seg_r, prev_loc, prev_cast = cast_runs[r_idx - 1]
+            r_start, r_end, cur_ch, cur_seg_r, cur_loc, cur_cast = cast_runs[r_idx]
+            _, _, next_ch, next_seg_r, next_loc, next_cast = cast_runs[r_idx + 1]
             if not prev_cast:
+                continue
+            live_prev_cast = tuple(merged[r_start - 1]["in_scene"])
+            live_next_cast = tuple(merged[r_end]["in_scene"])
+            if live_prev_cast != prev_cast or live_next_cast != next_cast:
                 continue
             run_dur = merged[r_end - 1]["end_sec"] - merged[r_start]["start_sec"]
             prev_set = set(prev_cast)
@@ -2439,6 +2697,7 @@ class CharacterSceneCompiler:
             )
             if (
                 prev_ch == cur_ch == next_ch
+                and prev_seg_r == cur_seg_r == next_seg_r
                 and prev_loc == cur_loc == next_loc
                 and prev_cast == next_cast
                 and cur_cast != prev_cast
@@ -2450,37 +2709,44 @@ class CharacterSceneCompiler:
                     extras = [c for c in merged[k]["in_scene"] if c not in prev_set]
                     merged[k]["in_scene"] = list(prev_cast)
                     merged[k]["mode"] = prev_mode
-                    merged[k]["speaking"] = [
-                        c for c in merged[k]["speaking"] if c in prev_set
-                    ]
+                    merged[k]["speaking"] = (
+                        [c for c in merged[k]["speaking"] if c in prev_set]
+                        if prev_mode == "scene"
+                        else []
+                    )
                     new_men = list(dict.fromkeys(extras + [
                         c for c in merged[k]["mentioned"] if c not in prev_set
                     ]))[:6]
                     merged[k]["mentioned"] = new_men
 
-        # Pass 3: suppress brief A -> B... -> A location runs (< 25s total) within the same chapter
-        runs: list[tuple[int, int, int, str]] = []
+        # Pass 3: suppress brief A -> B... -> A location runs (< 25s total) within the same chapter & segment
+        runs: list[tuple[int, int, int, int, str]] = []
         idx = 0
         while idx < len(merged):
             ch_id = merged[idx]["chapter_id"]
+            seg_id_r = merged[idx]["seg_id"]
             loc_id = merged[idx]["location_id"]
             end_idx = idx + 1
             while (
                 end_idx < len(merged)
                 and merged[end_idx]["chapter_id"] == ch_id
+                and merged[end_idx]["seg_id"] == seg_id_r
                 and merged[end_idx]["location_id"] == loc_id
             ):
                 end_idx += 1
-            runs.append((idx, end_idx, ch_id, loc_id))
+            runs.append((idx, end_idx, ch_id, seg_id_r, loc_id))
             idx = end_idx
 
         for r_idx in range(1, len(runs) - 1):
-            _, _, prev_ch, prev_loc = runs[r_idx - 1]
-            r_start, r_end, cur_ch, cur_loc = runs[r_idx]
-            _, _, next_ch, next_loc = runs[r_idx + 1]
+            _, _, prev_ch, prev_seg_r, prev_loc = runs[r_idx - 1]
+            r_start, r_end, cur_ch, cur_seg_r, cur_loc = runs[r_idx]
+            _, _, next_ch, next_seg_r, next_loc = runs[r_idx + 1]
+            if merged[r_start - 1]["location_id"] != prev_loc or merged[r_end]["location_id"] != next_loc:
+                continue
             run_dur = merged[r_end - 1]["end_sec"] - merged[r_start]["start_sec"]
             if (
                 prev_ch == cur_ch == next_ch
+                and prev_seg_r == cur_seg_r == next_seg_r
                 and prev_loc == next_loc
                 and cur_loc != prev_loc
                 and run_dur < 25.0
@@ -2530,7 +2796,7 @@ def _interpolate_times(
     locked_anchors: list[tuple[float, int]],
     total_dur: float,
 ) -> dict[int, tuple[float, float]]:
-    """Pause-weighted interpolation mapping every sentence to (start_sec, end_sec)."""
+    """Pause-weighted interpolation mapping every sentence to non-overlapping (start_sec, end_sec)."""
     total_words = len(novel.norm_words)
     pts: list[tuple[float, int]] = [
         (t, max(0, min(w, total_words)))
@@ -2542,7 +2808,15 @@ def _interpolate_times(
         if pts[0][1] > 0:
             pts.insert(0, (max(0.0, pts[0][0] - pts[0][1] / 2.65), 0))
         if pts[-1][1] < total_words:
-            pts.append((total_dur, total_words))
+            # Extrapolate tail at clamped trailing speaking rate so post-novel audio never stretches the ending
+            tail_wps = 2.65
+            if len(pts) >= 2:
+                dt_tail = pts[-1][0] - pts[-2][0]
+                dw_tail = pts[-1][1] - pts[-2][1]
+                if dt_tail > 0.0 and dw_tail > 0:
+                    tail_wps = max(1.8, min(3.5, dw_tail / dt_tail))
+            tail_t = min(total_dur, pts[-1][0] + (total_words - pts[-1][1]) / tail_wps)
+            pts.append((tail_t, total_words))
 
     # Enforce strict monotonic non-decreasing word index
     mono: list[tuple[float, int]] = [pts[0]]
@@ -2572,10 +2846,16 @@ def _interpolate_times(
             frac = (wt[w_clamped] - wt[w0]) / dw
         return t0 + max(0.0, min(1.0, frac)) * (t1 - t0)
 
+    raw_times = [(_word_time(s.word_start), _word_time(s.word_end)) for s in novel.sentences]
     out: dict[int, tuple[float, float]] = {}
-    for s in novel.sentences:
-        st = _word_time(s.word_start)
-        en = max(st + 0.25, _word_time(s.word_end))
+    n_sents = len(novel.sentences)
+    for idx, s in enumerate(novel.sentences):
+        st, en_raw = raw_times[idx]
+        en = max(st + 0.25, en_raw)
+        if idx + 1 < n_sents:
+            next_st = raw_times[idx + 1][0]
+            if next_st > st:
+                en = min(en, next_st)
         out[s.sent_id] = (st, en)
     return out
 
@@ -2610,8 +2890,8 @@ def _repair_outliers(anchors: list[tuple[float, int, float]]) -> list[tuple[floa
         wps = (w - prev_w) / dt
         if 0.8 <= wps <= 5.2:
             good.append((t, w))
-        elif dt > 300 and w > prev_w:
-            # Allow long non-prose gaps
+        elif dt > 300 and w > prev_w and wps <= 5.2:
+            # Allow long non-prose gaps without accepting wild forward jumps
             good.append((t, w))
     return good
 
@@ -2709,7 +2989,17 @@ def compile_and_commit(
         st, en = ch_bounds[ch.chapter_id]
         chapter_rows.append((ch.chapter_id, ch.book_idx, ch.chapter_num, ch.title, round(st, 3), round(en, 3)))
 
-    book_rows = [(b.book_idx, b.roman, b.title, 1 if locked else 0) for b in novel.books]
+    locked_min_w = locked[0][1] if locked else -1
+    locked_max_w = locked[-1][1] if locked else -1
+    book_rows = [
+        (
+            b.book_idx,
+            b.roman,
+            b.title,
+            1 if (locked and b.word_end > locked_min_w and b.word_start <= locked_max_w) else 0,
+        )
+        for b in novel.books
+    ]
 
     # Ensure location_id column exists when upgrading an existing timeline.sqlite
     existing_cols = {r[1] for r in conn.execute("PRAGMA table_info(scene_spans)").fetchall()}
@@ -2803,148 +3093,173 @@ def main(argv: list[str] | None = None) -> int:
     ffmpeg_bin = os.environ.get("KARAMAZOV_FFMPEG_BIN") or shutil.which("ffmpeg") or "ffmpeg"
     total_dur = _probe_duration(cfg.audiobook_m4b, cfg.ffprobe_bin)
     conn = sqlite3.connect(str(cfg.timeline_db), timeout=10.0)
-    _init_db(conn)
-    compiler = CharacterSceneCompiler(cfg.characters_json)
+    try:
+        _init_db(conn)
+        compiler = CharacterSceneCompiler(cfg.characters_json)
 
-    if args.compile_only:
-        compile_and_commit(conn, novel, compiler, total_dur, "compile-only")
-        conn.close()
-        return 0
+        if args.compile_only:
+            compile_and_commit(conn, novel, compiler, total_dur, "compile-only")
+            return 0
 
-    # Load existing anchors for seamless resume
-    existing: dict[int, tuple[int, float, str]] = {}
-    for row in conn.execute("SELECT t_sec, word_idx, score, status FROM anchors"):
-        existing[int(round(float(row[0])))] = (int(row[1]), float(row[2]), str(row[3]))
+        # Load existing anchors for seamless resume (retry prior extract_fail clips automatically)
+        existing: dict[int, tuple[int, float, str]] = {}
+        for row in conn.execute(
+            "SELECT t_sec, word_idx, score, status FROM anchors WHERE status != 'extract_fail'"
+        ):
+            existing[int(round(float(row[0])))] = (int(row[1]), float(row[2]), str(row[3]))
 
-    end_t = total_dur - args.clip if args.max_time <= 0 else min(total_dur - args.clip, args.max_time)
-    targets: list[float] = []
-    cur_t = 15.0
-    while cur_t < end_t:
-        if int(round(cur_t)) not in existing:
-            targets.append(cur_t)
-        cur_t += args.step
+        end_t = total_dur - args.clip if args.max_time <= 0 else min(total_dur - args.clip, args.max_time)
+        targets: list[float] = []
+        cur_t = 15.0
+        while cur_t < end_t:
+            if int(round(cur_t)) not in existing:
+                targets.append(cur_t)
+            cur_t += args.step
 
-    print(
-        f"[align] Duration={total_dur:.1f}s ({total_dur/3600:.2f}h) | "
-        f"Already stored={len(existing)} | Remaining anchors={len(targets)} (step={args.step}s, clip={args.clip}s)",
-        flush=True,
-    )
+        print(
+            f"[align] Duration={total_dur:.1f}s ({total_dur/3600:.2f}h) | "
+            f"Already stored={len(existing)} | Remaining anchors={len(targets)} (step={args.step}s, clip={args.clip}s)",
+            flush=True,
+        )
 
-    if targets:
-        index = NgramIndex(novel)
-        print(f"[index] Built {len(index.trigrams)} trigrams, {len(index.bigrams)} bigrams", flush=True)
-        worker = DuskyWorkerClient(prefer_gpu=args.gpu)
-        try:
-            worker.start()
-            with tempfile.TemporaryDirectory(prefix="karamazov_pcm_") as pcm_td:
-                pcm_dir = Path(pcm_td)
-                q: queue.Queue[tuple[float, Path | None] | None] = queue.Queue(maxsize=6)
-                stop_prefetch = threading.Event()
+        if targets:
+            index = NgramIndex(novel)
+            print(f"[index] Built {len(index.trigrams)} trigrams, {len(index.bigrams)} bigrams", flush=True)
+            worker = DuskyWorkerClient(prefer_gpu=args.gpu)
+            try:
+                worker.start()
+                with tempfile.TemporaryDirectory(prefix="karamazov_pcm_") as pcm_td:
+                    pcm_dir = Path(pcm_td)
+                    q: queue.Queue[tuple[float, Path | None] | None] = queue.Queue(maxsize=6)
+                    stop_prefetch = threading.Event()
 
-                def _prefetch() -> None:
-                    for idx_p, ts in enumerate(targets):
-                        if stop_prefetch.is_set():
-                            break
-                        out_p = pcm_dir / f"c_{idx_p}.pcm"
-                        ok = _extract_pcm_clip(
-                            cfg.audiobook_m4b, ts, args.clip, out_p, ffmpeg_bin  # type: ignore[arg-type]
-                        )
+                    def _prefetch() -> None:
+                        for idx_p, ts in enumerate(targets):
+                            if stop_prefetch.is_set():
+                                break
+                            out_p = pcm_dir / f"c_{idx_p}.pcm"
+                            ok = _extract_pcm_clip(
+                                cfg.audiobook_m4b, ts, args.clip, out_p, ffmpeg_bin  # type: ignore[arg-type]
+                            )
+                            while not stop_prefetch.is_set():
+                                try:
+                                    q.put((ts, out_p if ok else None), timeout=0.25)
+                                    break
+                                except queue.Full:
+                                    continue
                         while not stop_prefetch.is_set():
                             try:
-                                q.put((ts, out_p if ok else None), timeout=0.25)
+                                q.put(None, timeout=0.25)
                                 break
                             except queue.Full:
                                 continue
-                    while not stop_prefetch.is_set():
-                        try:
-                            q.put(None, timeout=0.25)
-                            break
-                        except queue.Full:
-                            continue
 
-                t_pf = threading.Thread(target=_prefetch, daemon=True)
-                t_pf.start()
-                try:
-                    last_t = 0.0
-                    last_w = 0
-                    # Seed last_t/last_w if resuming
-                    prev_acc = conn.execute(
-                        "SELECT t_sec, word_idx FROM anchors WHERE status='accepted' ORDER BY t_sec DESC LIMIT 1"
-                    ).fetchone()
-                    if prev_acc:
-                        last_t, last_w = float(prev_acc[0]), int(prev_acc[1])
+                    t_pf = threading.Thread(target=_prefetch, daemon=True)
+                    t_pf.start()
+                    try:
+                        # Maintain sorted accepted anchors for accurate resume and out-of-order infill
+                        acc_ts: list[float] = []
+                        acc_ws: list[int] = []
+                        for row in conn.execute(
+                            "SELECT t_sec, word_idx FROM anchors "
+                            "WHERE status='accepted' AND word_idx >= 0 ORDER BY t_sec"
+                        ):
+                            acc_ts.append(float(row[0]))
+                            acc_ws.append(int(row[1]))
 
-                    n_words = len(novel.norm_words)
-                    done = 0
-                    accepted = 0
-                    run_start = time.monotonic()
+                        n_words = len(novel.norm_words)
+                        done = 0
+                        accepted = 0
+                        run_start = time.monotonic()
 
-                    while True:
-                        item = q.get()
-                        if item is None:
-                            break
-                        ts, pcm_path = item
-                        if pcm_path is None:
+                        while True:
+                            item = q.get()
+                            if item is None:
+                                break
+                            ts, pcm_path = item
+                            if pcm_path is None:
+                                conn.execute(
+                                    "INSERT OR REPLACE INTO anchors VALUES (?, -1, 0.0, 'extract_fail', '')",
+                                    (ts,),
+                                )
+                                conn.commit()
+                                continue
+
+                            try:
+                                text = worker.transcribe_pcm(pcm_path)
+                            finally:
+                                pcm_path.unlink(missing_ok=True)
+
+                            if text is None:
+                                print(f"[align] Worker error at t={ts:.1f}s; skipping without caching non_prose", flush=True)
+                                continue
+
+                            # Banded search around expected word offset using sorted accepted neighbors
+                            pos = bisect_right(acc_ts, ts)
+                            if 0 < pos < len(acc_ts):
+                                dt_span = acc_ts[pos] - acc_ts[pos - 1]
+                                frac = (ts - acc_ts[pos - 1]) / dt_span if dt_span > 0.0 else 0.0
+                                expected = acc_ws[pos - 1] + frac * (acc_ws[pos] - acc_ws[pos - 1])
+                                band = 8000
+                            elif pos > 0:
+                                expected = acc_ws[pos - 1] + (ts - acc_ts[pos - 1]) * 2.68
+                                band = 8000
+                            elif acc_ts:
+                                expected = acc_ws[0] - (acc_ts[0] - ts) * 2.68
+                                band = 12000
+                            else:
+                                expected = int((ts / total_dur) * n_words)
+                                band = 25000
+
+                            w_lo = max(0, int(expected - band))
+                            w_hi = min(n_words - 1, int(expected + band))
+
+                            w_idx, score, _hits = index.match(text, w_lo, w_hi)
+                            if w_idx < 0 and band < 35000:
+                                # One wider rescue search (handles skips/chapter openings)
+                                w_lo2 = max(0, int(expected - 35000))
+                                w_hi2 = min(n_words - 1, int(expected + 35000))
+                                w_idx, score, _hits = index.match(text, w_lo2, w_hi2)
+
+                            status = "accepted" if w_idx >= 0 else "non_prose"
+                            if w_idx >= 0:
+                                accepted += 1
+                                prev_ok = pos == 0 or w_idx >= acc_ws[pos - 1]
+                                next_ok = pos == len(acc_ws) or w_idx <= acc_ws[pos]
+                                if prev_ok and next_ok:
+                                    acc_ts.insert(pos, ts)
+                                    acc_ws.insert(pos, w_idx)
+
                             conn.execute(
-                                "INSERT OR REPLACE INTO anchors VALUES (?, -1, 0.0, 'extract_fail', '')",
-                                (ts,),
+                                "INSERT OR REPLACE INTO anchors VALUES (?, ?, ?, ?, ?)",
+                                (ts, w_idx, round(score, 4), status, text[:500]),
                             )
-                            conn.commit()
-                            continue
+                            done += 1
+                            if done % 20 == 0 or done == 1:
+                                conn.commit()
+                                elapsed = time.monotonic() - run_start
+                                rate = done / max(0.01, elapsed)
+                                eta = (len(targets) - done) / max(0.01, rate)
+                                print(
+                                    f"[align] {done}/{len(targets)} ({100*done/len(targets):.1f}%) "
+                                    f"t={ts/3600:.2f}h accepted={accepted} last_score={score:.2f} "
+                                    f"rate={rate:.1f}/s ETA={eta:.0f}s",
+                                    flush=True,
+                                )
+                        conn.commit()
+                    finally:
+                        stop_prefetch.set()
+                        t_pf.join(timeout=5)
+                    device_label = worker.device_label
+            finally:
+                worker.close()
+        else:
+            device_label = "cached"
 
-                        try:
-                            text = worker.transcribe_pcm(pcm_path)
-                        finally:
-                            pcm_path.unlink(missing_ok=True)
-
-                        # Banded search around expected word offset
-                        expected = last_w + (ts - last_t) * 2.68 if last_w > 0 else int((ts / total_dur) * n_words)
-                        band = 8000 if last_w > 0 else 25000
-                        w_lo = max(0, int(expected - band))
-                        w_hi = min(n_words - 1, int(expected + band))
-
-                        w_idx, score, _hits = index.match(text, w_lo, w_hi)
-                        if w_idx < 0 and band < 35000:
-                            # One wider rescue search (handles skips/chapter openings)
-                            w_lo2 = max(0, int(expected - 35000))
-                            w_hi2 = min(n_words - 1, int(expected + 35000))
-                            w_idx, score, _hits = index.match(text, w_lo2, w_hi2)
-
-                        status = "accepted" if w_idx >= 0 else "non_prose"
-                        if w_idx >= 0:
-                            accepted += 1
-                            if w_idx >= last_w:
-                                last_t, last_w = ts, w_idx
-
-                        conn.execute(
-                            "INSERT OR REPLACE INTO anchors VALUES (?, ?, ?, ?, ?)",
-                            (ts, w_idx, round(score, 4), status, text[:500]),
-                        )
-                        done += 1
-                        if done % 20 == 0 or done == 1:
-                            conn.commit()
-                            elapsed = time.monotonic() - run_start
-                            rate = done / max(0.01, elapsed)
-                            eta = (len(targets) - done) / max(0.01, rate)
-                            print(
-                                f"[align] {done}/{len(targets)} ({100*done/len(targets):.1f}%) "
-                                f"t={ts/3600:.2f}h accepted={accepted} last_score={score:.2f} "
-                                f"rate={rate:.1f}/s ETA={eta:.0f}s",
-                                flush=True,
-                            )
-                    conn.commit()
-                finally:
-                    stop_prefetch.set()
-                    t_pf.join(timeout=5)
-                device_label = worker.device_label
-        finally:
-            worker.close()
-    else:
-        device_label = "cached"
-
-    # Re-compile final timeline atomically
-    compile_and_commit(conn, novel, compiler, total_dur, device_label)
-    conn.close()
+        # Re-compile final timeline atomically
+        compile_and_commit(conn, novel, compiler, total_dur, device_label)
+    finally:
+        conn.close()
     print(f"[done] Total elapsed: {time.monotonic() - t0:.1f}s", flush=True)
     return 0
 
