@@ -1261,6 +1261,54 @@ def _resolve_location(
     return current_loc, None, 0
 
 
+_LEADING_SUBORD_RE = re.compile(
+    r"^\s*[\"'“‘(\[]*(?:having|after|before|while|when|although|though|despite|"
+    r"leaving|getting|taking|hearing|seeing|knowing|without|once|until|unless|"
+    r"besides|except|instead\s+of|in|on|upon)\b",
+    re.IGNORECASE,
+)
+
+_PREP_BEFORE_RE = re.compile(
+    r"\b(?:of|to|for|with|from|by|about|concerning|at|in|on|toward|towards|"
+    r"against|between|beside|behind|near|into|onto|upon|through|over|under|"
+    r"without|regarding|like|than)\s+"
+    r"(?:(?:the|a|an|his|her|their|my|our|your|this|that|poor|old|young|little|dear)\s+){0,2}"
+    r"[\"'“‘]*$",
+    re.IGNORECASE,
+)
+
+_SUBJECT_LEADIN_RE = re.compile(
+    r"^(?:[\"'“‘(\[]*\s*)"
+    r"(?:(?:and|but|yet|so|then|for|or|nor|however|meanwhile|suddenly|now|"
+    r"presently|soon|finally|indeed|perhaps|still|nevertheless|moreover|"
+    r"besides|also|even|only|at\s+last|at\s+once|in\s+fact|of\s+course)\b[,:\s]*){0,2}"
+    r"(?:(?:the|a|an|this|that|our|my|his|her|their|poor|old|young|little|dear|"
+    r"good|worthy|elder|father|madame|mrs\.?|mr\.?|captain|doctor|pan)\s+){0,3}"
+    r"[\"'“‘]*$",
+    re.IGNORECASE,
+)
+
+_COORD_AFTER_COMMA_RE = re.compile(
+    r"^\s*(?:and|but|yet|so|then|for|however|meanwhile|suddenly|now|soon|finally)\b",
+    re.IGNORECASE,
+)
+
+_VOCATIVE_LEADIN_RE = re.compile(
+    r"^(?:(?:oh|ah|eh|well|no|yes|listen|look|wait|come|tell\s+me|hear\s+me|"
+    r"forgive\s+me|thank\s+you|please|stay|hush|stop|nay|why|hey|alas|"
+    r"my\s+dear|dear|good|poor|little)\b[,!?\s]*){0,3}$",
+    re.IGNORECASE,
+)
+
+_PRONOUN_CONTINUITY_RE = re.compile(
+    r"\b(?:he|him|his|himself|she|her|hers|herself|they|them|their|theirs|"
+    r"themselves|the\s+old\s+man|the\s+widow|the\s+boy|the\s+girl|the\s+monk|"
+    r"the\s+elder|the\s+lady|the\s+woman|the\s+child|the\s+father|the\s+mother|"
+    r"the\s+brother|the\s+servant|the\s+general(?:'s|’s)\s+widow)\b",
+    re.IGNORECASE,
+)
+
+
 class CharacterSceneCompiler:
     """Compiles 44 spoiler-free characters into smooth speaking/in-scene/mentioned spans."""
 
@@ -1391,6 +1439,7 @@ class CharacterSceneCompiler:
                         "text": text[st:en],
                         "kind": chosen.kind,
                         "in_quote": _in_quote(st),
+                        "is_poss": tok_is_poss[last_idx],
                     }
                 )
             i += matched_len
@@ -1446,6 +1495,218 @@ class CharacterSceneCompiler:
         # 4. Priority tie-break
         return max(best, key=lambda r: self.priority[r.char_id])
 
+    @staticmethod
+    def _enclosing_quote(
+        quote_ranges: tuple[tuple[int, int], ...],
+        pos: int,
+    ) -> tuple[int, int] | None:
+        for qs, qe in quote_ranges:
+            if qs <= pos < qe:
+                return (qs, qe)
+        return None
+
+    @classmethod
+    def _is_scare_quote(
+        cls,
+        quote_ranges: tuple[tuple[int, int], ...],
+        pos: int,
+        para_quoted_ratio: float,
+    ) -> bool:
+        if para_quoted_ratio >= 0.15:
+            return False
+        qr = cls._enclosing_quote(quote_ranges, pos)
+        return qr is not None and (qr[1] - qr[0]) <= 28
+
+    @classmethod
+    def _is_vocative_in_quote(
+        cls,
+        text: str,
+        quote_ranges: tuple[tuple[int, int], ...],
+        st: int,
+        en: int,
+    ) -> bool:
+        qr = cls._enclosing_quote(quote_ranges, st)
+        if qr is None:
+            return False
+        qs, qe = qr
+        q_before = text[qs:st].lstrip("\"'“‘—– \t")
+        q_after = text[en:qe].rstrip("\"'”’ \t")
+        # Quote-initial vocative: "Alyosha, listen..." / "Oh, Mitya!"
+        if len(q_before) <= 22 and _VOCATIVE_LEADIN_RE.match(q_before):
+            after_s = q_after.lstrip()
+            if not after_s or after_s[0] in (",", "!", "?", "—", "–", "…"):
+                return True
+        # Quote-final vocative: "What do you think, Alyosha?"
+        if re.search(r",\s*(?:my\s+dear\s+|dear\s+)?$", q_before, re.IGNORECASE):
+            if re.match(r"^\s*[!?.…—–]*$", q_after):
+                return True
+            # Parenthetical vocative: "I tell you, Mitya, it is true."
+            if q_after.lstrip().startswith(","):
+                return True
+        return False
+
+    @staticmethod
+    def _is_leading_subordinate(text: str, st: int, en: int) -> bool:
+        prefix = text[:st]
+        if "," in prefix:
+            return False
+        if not _LEADING_SUBORD_RE.match(prefix):
+            return False
+        return "," in text[en:]
+
+    @staticmethod
+    def _is_main_clause_subject(text: str, st: int) -> bool:
+        prefix = text[:st]
+        if not prefix.strip():
+            return True
+        # Split on strong clause boundaries first
+        tail = re.split(r"[;:—–]", prefix)[-1]
+        if "," not in tail:
+            return bool(_SUBJECT_LEADIN_RE.match(tail))
+        # Allow main-clause subject right after a leading subordinate clause or coordinator
+        first_comma = tail.find(",")
+        before_first = tail[:first_comma]
+        after_last = tail.rsplit(",", 1)[-1]
+        if _LEADING_SUBORD_RE.match(before_first) and _SUBJECT_LEADIN_RE.match(after_last):
+            return True
+        if _COORD_AFTER_COMMA_RE.match(after_last) and _SUBJECT_LEADIN_RE.match(after_last):
+            return True
+        return False
+
+    @staticmethod
+    def _sent_dialogue_ratio(
+        text: str,
+        quote_ranges: tuple[tuple[int, int], ...],
+        para_quoted_ratio: float,
+    ) -> float:
+        if not text or not quote_ranges:
+            return 0.0
+        q_chars = 0
+        for qs, qe in quote_ranges:
+            span_len = max(0, qe - qs)
+            if para_quoted_ratio < 0.15 and span_len <= 28:
+                continue
+            q_chars += span_len
+        return min(1.0, q_chars / max(1, len(text)))
+
+    def _score_sentence_mentions(
+        self,
+        text: str,
+        quote_ranges: tuple[tuple[int, int], ...],
+        hits: list[dict],
+        para_quoted_ratio: float,
+        mention_m: re.Match | None,
+        speech_positions: list[int],
+        sent_has_exit: bool,
+    ) -> dict:
+        """Compute syntactic/discourse weights for every entity hit in one sentence."""
+        unq_raw: dict[str, list[tuple[float, bool]]] = defaultdict(list)
+        pres_raw: dict[str, list[float]] = defaultdict(list)
+        qtopic_raw: dict[str, list[float]] = defaultdict(list)
+        speech_tagged: list[str] = []
+        mentioned_only: list[str] = []
+        exit_cids: set[str] = set()
+
+        for h in hits:
+            cid = h["char_id"]
+            st = h["start"]
+            en = h["end"]
+            is_poss = bool(h.get("is_poss", False))
+            strong_mult = 1.15 if h["kind"] == "strong" else 1.0
+            in_dialogue_quote = h["in_quote"] and not self._is_scare_quote(
+                quote_ranges, st, para_quoted_ratio
+            )
+
+            if in_dialogue_quote:
+                if self._is_vocative_in_quote(text, quote_ranges, st, en):
+                    pres_raw[cid].append(1.15)
+                    qtopic_raw[cid].append(0.65 * strong_mult)
+                else:
+                    qtopic_raw[cid].append(1.0 * strong_mult)
+                    mentioned_only.append(cid)
+                continue
+
+            # Unquoted narration (or short scare-quoted sobriquet inside narration)
+            is_speech_tag = bool(
+                speech_positions and any(abs(st - sp) <= 45 for sp in speech_positions)
+            )
+            is_post_mention = mention_m is not None and st > mention_m.start()
+            is_leading_sub = self._is_leading_subordinate(text, st, en)
+            is_prep = bool(_PREP_BEFORE_RE.search(text[:st]))
+
+            if is_speech_tag and not is_poss:
+                w_focus = 2.2 * strong_mult
+                w_pres = 2.4 * strong_mult
+                is_peripheral = False
+                if cid not in speech_tagged:
+                    speech_tagged.append(cid)
+                if sent_has_exit:
+                    exit_cids.add(cid)
+            elif is_post_mention:
+                w_focus = 0.40 * strong_mult
+                w_pres = 0.0
+                is_peripheral = True
+                mentioned_only.append(cid)
+            elif is_leading_sub:
+                w_focus = 0.45 * strong_mult
+                w_pres = 0.45 * strong_mult
+                is_peripheral = True
+            elif is_poss:
+                w_focus = 0.75 * strong_mult
+                w_pres = 0.65 * strong_mult
+                is_peripheral = False
+            elif is_prep:
+                w_focus = 0.75 * strong_mult
+                w_pres = 0.75 * strong_mult
+                is_peripheral = False
+            elif self._is_main_clause_subject(text, st):
+                w_focus = 1.80 * strong_mult
+                w_pres = 1.80 * strong_mult
+                is_peripheral = False
+                if sent_has_exit:
+                    exit_cids.add(cid)
+            else:
+                w_focus = 1.05 * strong_mult
+                w_pres = 1.05 * strong_mult
+                is_peripheral = False
+                if sent_has_exit:
+                    exit_cids.add(cid)
+
+            unq_raw[cid].append((w_focus, is_peripheral))
+            if w_pres > 0.0:
+                pres_raw[cid].append(w_pres)
+
+        def _combine_diminishing(vals: list[float]) -> float:
+            if not vals:
+                return 0.0
+            ordered = sorted(vals, reverse=True)
+            return ordered[0] + 0.35 * sum(ordered[1:])
+
+        focus_w: dict[str, float] = {}
+        sole_unquoted = len(unq_raw) == 1
+        for cid, items in unq_raw.items():
+            base = _combine_diminishing([w for w, _ in items])
+            has_non_peripheral = any(not periph for _, periph in items)
+            if sole_unquoted and has_non_peripheral:
+                base *= 1.15
+            focus_w[cid] = base
+
+        presence_w = {cid: _combine_diminishing(vals) for cid, vals in pres_raw.items()}
+        quote_topic_w = {cid: _combine_diminishing(vals) for cid, vals in qtopic_raw.items()}
+        if len(quote_topic_w) == 1:
+            only_cid = next(iter(quote_topic_w))
+            quote_topic_w[only_cid] *= 1.10
+
+        return {
+            "focus_w": focus_w,
+            "presence_w": presence_w,
+            "quote_topic_w": quote_topic_w,
+            "speech_tagged": speech_tagged,
+            "mentioned_only": list(dict.fromkeys(mentioned_only)),
+            "exit_cids": exit_cids,
+            "has_pronoun_continuity": (not hits) and bool(_PRONOUN_CONTINUITY_RE.search(text)),
+        }
+
     def compile(
         self,
         novel: ParsedNovel,
@@ -1456,102 +1717,243 @@ class CharacterSceneCompiler:
         raw_spans: list[dict] = []
         chapter_by_id = {ch.chapter_id: ch for ch in novel.chapters}
 
-        # Map paragraphs by chapter
-        chapter_id_cur = -1
-        chapter_bindings: dict[str, str] = {}
-        in_scene: list[str] = []
-        last_seen_para: dict[str, int] = {}
-        speaking: list[str] = []
-        last_speaker: str | None = None
-        mentioned_until: dict[str, float] = {}
-        recent_quote_densities: list[float] = []
-        dialogue_para_streak = 0
-        unquoted_para_streak = 0
-        current_location = "town_overview"
-        is_mobile_chapter = False
-        pending_loc: str | None = None
-        pending_loc_streak = 0
-
+        # Group paragraphs by chapter preserving novel order
+        paras_by_chapter: list[tuple[int, list]] = []
         for para in novel.paragraphs:
-            if para.chapter_id != chapter_id_cur:
-                chapter_id_cur = para.chapter_id
-                chapter_bindings = {}
-                in_scene = []
-                last_seen_para = {}
-                speaking = []
-                last_speaker = None
-                mentioned_until = {}
-                recent_quote_densities = []
-                dialogue_para_streak = 0
-                unquoted_para_streak = 0
-                ch_meta = chapter_by_id.get(para.chapter_id)
-                if ch_meta is not None:
-                    current_location, is_mobile_chapter = _chapter_location_config(
-                        ch_meta.book_idx, ch_meta.chapter_num
-                    )
-                else:
-                    current_location, is_mobile_chapter = "town_overview", False
-                pending_loc = None
-                pending_loc_streak = 0
-
-            if para.is_scene_break or para.is_time_jump:
-                in_scene = []
-                last_seen_para = {}
-                speaking = []
-                last_speaker = None
-                dialogue_para_streak = 0
-                unquoted_para_streak = 0
-                pending_loc = None
-                pending_loc_streak = 0
-
             if not para.sent_ids:
                 continue
-
-            para_unquoted = _unquoted_text(para.text, para.quote_ranges)
-            recent_quote_densities.append(para.quoted_ratio)
-            if len(recent_quote_densities) > 5:
-                recent_quote_densities.pop(0)
-
-            if para.quoted_ratio >= 0.15:
-                dialogue_para_streak += 1
+            if not paras_by_chapter or paras_by_chapter[-1][0] != para.chapter_id:
+                paras_by_chapter.append((para.chapter_id, [para]))
             else:
-                dialogue_para_streak = 0
+                paras_by_chapter[-1][1].append(para)
 
-            # Dual mode: expository/backstory vs dramatic scene
-            has_strict_speech = bool(_STRICT_SPEECH_VERB_RE.search(para_unquoted))
-            if para.book_idx == 0:
-                is_backstory = True
-            elif para.book_idx == 1:
-                is_backstory = not (
-                    dialogue_para_streak >= 3
-                    or (dialogue_para_streak >= 2 and has_strict_speech)
-                    or (para.quoted_ratio >= 0.45 and has_strict_speech)
+        # Dual-salience hyperparameters (time-domain, book-agnostic)
+        TAU_FOCUS = 50.0
+        TAU_PRES = 180.0
+        LOOKAHEAD_SEC = 55.0
+        THETA_ENTER_FOCUS = 1.20
+        THETA_KEEP_FOCUS = 0.50
+        THETA_ENTER_PRES = 1.15
+        THETA_KEEP_PRES_SMALL = 0.15
+        THETA_KEEP_PRES_CROWD = 0.55
+        CAST_DWELL_SEC = 18.0
+        REORDER_DWELL_SEC = 25.0
+        SWAP_MARGIN = 1.30
+        MONOLOGUE_HOLD_SEC = 45.0
+        TWO_HANDER_HOLD_SWAP_SEC = 50.0
+
+        for ch_id, ch_paras in paras_by_chapter:
+            ch_meta = chapter_by_id.get(ch_id)
+            if ch_meta is not None:
+                current_location, is_mobile_chapter = _chapter_location_config(
+                    ch_meta.book_idx, ch_meta.chapter_num
                 )
             else:
-                is_backstory = (
-                    len(recent_quote_densities) >= 4
-                    and max(recent_quote_densities[-4:]) < 0.06
-                    and para.quoted_ratio < 0.12
+                current_location, is_mobile_chapter = "town_overview", False
+            pending_loc: str | None = None
+            pending_loc_streak = 0
+
+            # Build chapter sentence stream + Pass 1 preliminary scan (isolated bindings;
+            # used strictly for rolling dialogue-mode detection and causal lookahead confirmation).
+            ch_recs: list[dict] = []
+            p1_bindings: dict[str, str] = {}
+            p1_recent: list[str] = []
+            seg_id = 0
+
+            for para in ch_paras:
+                if para.is_scene_break or para.is_time_jump:
+                    seg_id += 1
+                    p1_recent = []
+                    pending_loc = None
+                    pending_loc_streak = 0
+
+                para_unquoted = _unquoted_text(para.text, para.quote_ranges)
+                para_has_strict_speech = bool(_STRICT_SPEECH_VERB_RE.search(para_unquoted))
+                current_location, pending_loc, pending_loc_streak = _resolve_location(
+                    para_unquoted,
+                    current_location,
+                    is_mobile=is_mobile_chapter,
+                    pending_loc=pending_loc,
+                    pending_streak=pending_loc_streak,
                 )
 
-            para_start_s = sent_times[para.sent_ids[0]][0]
-            para_end_s = sent_times[para.sent_ids[-1]][1]
+                para_rec_indices: list[int] = []
+                for pos_in_para, sid in enumerate(para.sent_ids):
+                    s = novel.sentences[sid]
+                    st, en = sent_times[sid]
+                    unquoted = _unquoted_text(s.text, s.quote_ranges)
+                    mention_m = _MENTION_VERB_RE.search(unquoted)
+                    sent_has_exit = bool(_EXIT_VERB_RE.search(unquoted))
+                    speech_positions = [sm.start() for sm in _SPEECH_VERB_RE.finditer(unquoted)]
+                    sent_has_strict = bool(_STRICT_SPEECH_VERB_RE.search(unquoted))
+                    s_dial_ratio = self._sent_dialogue_ratio(
+                        s.text, s.quote_ranges, para.quoted_ratio
+                    )
 
-            para_narr_subjects: list[str] = []
-            para_mentions_only: list[str] = []
-            para_exit_cids: set[str] = set()
-            speech_tagged_cids: list[str] = []
+                    p1_hits = self._find_mentions_in_text(
+                        s.text, s.quote_ranges, p1_bindings, p1_recent
+                    )
+                    p1_scored = self._score_sentence_mentions(
+                        s.text,
+                        s.quote_ranges,
+                        p1_hits,
+                        para.quoted_ratio,
+                        mention_m,
+                        speech_positions,
+                        sent_has_exit,
+                    )
+                    for h in p1_hits:
+                        if h["kind"] in ("strong", "first"):
+                            cid = h["char_id"]
+                            if cid in p1_recent:
+                                p1_recent.remove(cid)
+                            p1_recent.append(cid)
+                            if len(p1_recent) > 4:
+                                p1_recent.pop(0)
 
-            for sid in para.sent_ids:
-                s = novel.sentences[sid]
-                st, en = sent_times[sid]
-                unquoted = _unquoted_text(s.text, s.quote_ranges)
-                mention_m = _MENTION_VERB_RE.search(unquoted)
-                sent_has_exit = bool(_EXIT_VERB_RE.search(unquoted))
-                speech_positions = [sm.start() for sm in _SPEECH_VERB_RE.finditer(unquoted)]
+                    rec_idx = len(ch_recs)
+                    para_rec_indices.append(rec_idx)
+                    ch_recs.append(
+                        {
+                            "sent": s,
+                            "para": para,
+                            "seg_id": seg_id,
+                            "st": st,
+                            "en": en,
+                            "dur": max(0.0, en - st),
+                            "is_para_start": pos_in_para == 0,
+                            "para_rec_indices": para_rec_indices,
+                            "para_has_strict_speech": para_has_strict_speech,
+                            "mention_m": mention_m,
+                            "sent_has_exit": sent_has_exit,
+                            "speech_positions": speech_positions,
+                            "sent_has_strict": sent_has_strict,
+                            "s_dial_ratio": s_dial_ratio,
+                            "location_id": current_location,
+                            "p1_scored": p1_scored,
+                        }
+                    )
 
+            # Pass 2: strictly causal sentence-level dual-salience state machine
+            chapter_bindings: dict[str, str] = {}
+            F: dict[str, float] = {}
+            P: dict[str, float] = {}
+            last_heard_s: dict[str, float] = {}
+            last_spoke_s: dict[str, float] = {}
+            mentioned_until: dict[str, float] = {}
+            active_in_scene: list[str] = []
+            current_speaker: str | None = None
+            last_speaker: str | None = None
+            speaker_hold_start_s = 0.0
+            unquoted_speaker_streak_s = 0.0
+            unquoted_mode_streak_s = 0.0
+            current_mode = "focus"
+            last_cast_change_s = -1e9
+            last_reorder_s = -1e9
+            prev_st: float | None = None
+            prev_seg = -1
+
+            def _lookahead_confirm(rec_i: int, cid: str, channel: str) -> float:
+                """Strictly causal validation bonus: only ever invoked for a cid ALREADY spoken at rec_i."""
+                cur = ch_recs[rec_i]
+                base_st = cur["st"]
+                cur_seg = cur["seg_id"]
+                total = 0.0
+                j = rec_i + 1
+                while j < len(ch_recs):
+                    nxt = ch_recs[j]
+                    if nxt["seg_id"] != cur_seg:
+                        break
+                    dt_fut = nxt["st"] - base_st
+                    if dt_fut > LOOKAHEAD_SEC:
+                        break
+                    if dt_fut > 0.0:
+                        fw = nxt["p1_scored"][channel].get(cid, 0.0)
+                        if fw > 0.0:
+                            total += fw * (0.5 ** (dt_fut / TAU_FOCUS))
+                    j += 1
+                return min(1.25, 0.60 * total)
+
+            def _rolling_dialogue_stats(rec_i: int) -> tuple[float, bool, int]:
+                cur = ch_recs[rec_i]
+                cur_st = cur["st"]
+                cur_seg = cur["seg_id"]
+                q_weighted = 0.0
+                dur_total = 0.0
+                has_strict = False
+                speech_turns = 0
+                seen_para_turn: set[int] = set()
+
+                # Scan backward up to 60s within same scene segment
+                j = rec_i
+                while j >= 0:
+                    r = ch_recs[j]
+                    if r["seg_id"] != cur_seg or (cur_st - r["st"]) > 60.0:
+                        break
+                    d = max(1.0, r["dur"])
+                    q_weighted += r["s_dial_ratio"] * d
+                    dur_total += d
+                    if r["sent_has_strict"]:
+                        has_strict = True
+                    pidx = r["para"].para_idx
+                    if r["p1_scored"]["speech_tagged"] and pidx not in seen_para_turn:
+                        seen_para_turn.add(pidx)
+                        speech_turns += 1
+                    j -= 1
+
+                # Scan forward up to 25s within same scene segment (mode signal only; zero entity leakage)
+                j = rec_i + 1
+                while j < len(ch_recs):
+                    r = ch_recs[j]
+                    if r["seg_id"] != cur_seg or (r["st"] - cur_st) > 25.0:
+                        break
+                    d = max(1.0, r["dur"])
+                    q_weighted += r["s_dial_ratio"] * d
+                    dur_total += d
+                    if r["sent_has_strict"]:
+                        has_strict = True
+                    pidx = r["para"].para_idx
+                    if r["p1_scored"]["speech_tagged"] and pidx not in seen_para_turn:
+                        seen_para_turn.add(pidx)
+                        speech_turns += 1
+                    j += 1
+
+                return (q_weighted / max(1.0, dur_total), has_strict, speech_turns)
+
+            for i, rec in enumerate(ch_recs):
+                s = rec["sent"]
+                para = rec["para"]
+                st = rec["st"]
+                en = rec["en"]
+                dur = rec["dur"]
+                seg = rec["seg_id"]
+
+                if seg != prev_seg:
+                    F = {}
+                    P = {}
+                    last_heard_s = {}
+                    last_spoke_s = {}
+                    mentioned_until = {}
+                    active_in_scene = []
+                    current_speaker = None
+                    last_speaker = None
+                    speaker_hold_start_s = st
+                    unquoted_speaker_streak_s = 0.0
+                    unquoted_mode_streak_s = 0.0
+                    last_cast_change_s = -1e9
+                    last_reorder_s = -1e9
+                    prev_st = st
+                    prev_seg = seg
+                    r_q, r_strict, r_turns = _rolling_dialogue_stats(i)
+                    current_mode = (
+                        "scene"
+                        if (r_q >= 0.22 and (r_strict or r_turns >= 2 or r_q >= 0.45))
+                        else "focus"
+                    )
+
+                # Extract true mentions using live active_in_scene and causal chapter_bindings
                 hits = self._find_mentions_in_text(
-                    s.text, s.quote_ranges, chapter_bindings, in_scene
+                    s.text, s.quote_ranges, chapter_bindings, active_in_scene
                 )
                 spans_json = json.dumps(
                     [
@@ -1565,159 +1967,414 @@ class CharacterSceneCompiler:
                     ],
                     ensure_ascii=False,
                 )
-                sentence_rows.append((s.sent_id, s.chapter_id, round(st, 3), round(en, 3), s.text, spans_json))
+                sentence_rows.append(
+                    (s.sent_id, s.chapter_id, round(st, 3), round(en, 3), s.text, spans_json)
+                )
 
-                for h in hits:
-                    cid = h["char_id"]
-                    if h["in_quote"]:
-                        if cid in in_scene:
-                            last_seen_para[cid] = para.para_idx
-                        else:
-                            para_mentions_only.append(cid)
-                    else:
-                        if mention_m is not None and h["start"] > mention_m.start() and cid not in in_scene:
-                            para_mentions_only.append(cid)
-                        else:
-                            para_narr_subjects.append(cid)
-                            if sent_has_exit:
-                                para_exit_cids.add(cid)
-                            if speech_positions and any(abs(h["start"] - sp) <= 45 for sp in speech_positions):
-                                speech_tagged_cids.append(cid)
+                scored = self._score_sentence_mentions(
+                    s.text,
+                    s.quote_ranges,
+                    hits,
+                    para.quoted_ratio,
+                    rec["mention_m"],
+                    rec["speech_positions"],
+                    rec["sent_has_exit"],
+                )
 
-            # Deduplicate preserving order
-            def _dedup(seq: list[str]) -> list[str]:
-                seen: set[str] = set()
-                out: list[str] = []
-                for x in seq:
-                    if x not in seen:
-                        seen.add(x)
-                        out.append(x)
-                return out
+                # Continuous exponential decay (halved across pronoun-continuity sentences)
+                raw_dt = max(0.0, st - (prev_st if prev_st is not None else st))
+                eff_dt = raw_dt * (0.5 if scored["has_pronoun_continuity"] else 1.0)
+                prev_st = st
+                if eff_dt > 0.0:
+                    f_decay = 0.5 ** (eff_dt / TAU_FOCUS)
+                    p_decay = 0.5 ** (eff_dt / TAU_PRES)
+                    F = {c: v * f_decay for c, v in F.items() if v * f_decay >= 0.03}
+                    P = {c: v * p_decay for c, v in P.items() if v * p_decay >= 0.03}
 
-            para_narr_subjects = _dedup(para_narr_subjects)
-            speech_tagged_cids = _dedup(speech_tagged_cids)
-            para_mentions_only = [c for c in _dedup(para_mentions_only) if c not in para_narr_subjects]
-
-            if is_backstory:
-                # Expository/backstory Focus mode: spotlight top 1-2 subjects only, zero ghost speakers
-                focus_chars = para_narr_subjects[:2]
-                overflow = para_narr_subjects[2:] + para_mentions_only
-                for cid in overflow:
-                    mentioned_until[cid] = para_end_s + 30.0
-                active_in_scene = focus_chars
-                active_speaking: list[str] = []
-                speaking = []
-                last_speaker = None
-                unquoted_para_streak = 0
-                mode = "focus" if active_in_scene else "narration"
-                if active_in_scene:
-                    in_scene = list(active_in_scene)
-                    for cid in in_scene:
-                        last_seen_para[cid] = para.para_idx
+                # Rolling-window mode classification with calm hysteresis
+                r_q, r_strict, r_turns = _rolling_dialogue_stats(i)
+                if rec["s_dial_ratio"] < 0.08 and not scored["speech_tagged"]:
+                    unquoted_mode_streak_s += dur
                 else:
-                    in_scene = []
-            else:
-                # Dramatic scene mode
-                for cid in para_narr_subjects:
-                    if cid in para_exit_cids and cid in in_scene and len(para_narr_subjects) == 1:
-                        in_scene.remove(cid)
-                        last_seen_para.pop(cid, None)
-                    else:
-                        if cid not in in_scene:
-                            in_scene.append(cid)
-                        last_seen_para[cid] = para.para_idx
+                    unquoted_mode_streak_s = 0.0
 
-                # Bystander decay only when 3+ people are on stage (never decay 1-2 person scenes!)
-                if len(in_scene) >= 3:
-                    keep: list[str] = []
-                    for cid in in_scene:
-                        if para.para_idx - last_seen_para.get(cid, para.para_idx) <= 14 or cid in para_narr_subjects:
-                            keep.append(cid)
-                        else:
-                            mentioned_until[cid] = para_end_s + 20.0
-                    in_scene = keep
-
-                if not in_scene:
-                    last_speaker = None
-
-                # Speaker attribution: preserve speaker across 1-2 para asides, reset after 3 unquoted paras
-                if para.quoted_ratio >= 0.12:
-                    unquoted_para_streak = 0
-                    tagged_in_scene = [c for c in speech_tagged_cids if c in in_scene]
-                    narr_in_scene = [c for c in para_narr_subjects if c in in_scene]
-                    if tagged_in_scene:
-                        speaking = [tagged_in_scene[0]]
-                        last_speaker = tagged_in_scene[0]
-                    elif narr_in_scene and (
-                        (para.quoted_ratio >= 0.25 and has_strict_speech)
-                        or para.quoted_ratio >= 0.55
+                if current_mode == "focus":
+                    if r_q >= 0.22 and (r_strict or r_turns >= 2 or r_q >= 0.45):
+                        current_mode = "scene"
+                else:
+                    if (
+                        unquoted_mode_streak_s >= 75.0
+                        and r_q < 0.08
+                        and not scored["speech_tagged"]
                     ):
-                        speaking = [narr_in_scene[0]]
-                        last_speaker = narr_in_scene[0]
-                    elif not para.is_continuation_quote and len(in_scene) == 2 and last_speaker in in_scene:
-                        # Alternate speaker cleanly across unattributed back-and-forth dialogue
-                        other = in_scene[1] if in_scene[0] == last_speaker else in_scene[0]
-                        speaking = [other]
-                        last_speaker = other
-                    elif last_speaker in in_scene:
-                        speaking = [last_speaker]
-                    elif len(in_scene) == 1 and para.quoted_ratio >= 0.35:
-                        speaking = [in_scene[0]]
-                        last_speaker = in_scene[0]
-                    else:
-                        speaking = []
-                else:
-                    speaking = []
-                    unquoted_para_streak += 1
-                    if unquoted_para_streak >= 3:
+                        current_mode = "focus"
+                        current_speaker = None
                         last_speaker = None
 
-                # Cap main stage to 4 most-recent active characters; overflow extra bystanders to mentioned
-                if len(in_scene) > 4:
-                    ranked = sorted(
-                        in_scene,
-                        key=lambda c: (c in speaking, last_seen_para.get(c, 0), self.priority[c]),
+                # Update Focus & Presence from current sentence's unquoted/vocative hits
+                focus_w = scored["focus_w"]
+                presence_w = scored["presence_w"]
+                quote_topic_w = scored["quote_topic_w"]
+                speech_tagged = scored["speech_tagged"]
+                exit_cids = scored["exit_cids"]
+
+                for cid, wf in focus_w.items():
+                    last_heard_s[cid] = st
+                    bonus = _lookahead_confirm(i, cid, "focus_w")
+                    F[cid] = F.get(cid, 0.0) + wf + bonus
+
+                for cid, wp in presence_w.items():
+                    last_heard_s[cid] = st
+                    if cid in exit_cids and len(presence_w) == 1 and cid in active_in_scene:
+                        P[cid] = 0.0
+                        F[cid] = min(F.get(cid, 0.0), 0.30)
+                        if current_speaker == cid:
+                            current_speaker = None
+                        if last_speaker == cid:
+                            last_speaker = None
+                    else:
+                        p_bonus = 0.35 * _lookahead_confirm(i, cid, "presence_w")
+                        P[cid] = P.get(cid, 0.0) + wp + p_bonus
+
+                # Check whether dramatic scene has any tracked physical presence
+                prev_active = list(active_in_scene)
+                has_physical_presence = any(
+                    P.get(c, 0.0) >= (THETA_KEEP_PRES_SMALL if c in active_in_scene else THETA_ENTER_PRES)
+                    for c in P
+                ) or (current_speaker is not None and current_speaker in active_in_scene)
+
+                # Untracked-speaker topic promotion (e.g., Book XII prosecutor/defense speeches)
+                untracked_speech = (
+                    current_mode == "scene"
+                    and not has_physical_presence
+                    and (rec["s_dial_ratio"] >= 0.15 or r_q >= 0.25)
+                )
+
+                if untracked_speech and quote_topic_w:
+                    for cid, wq in quote_topic_w.items():
+                        last_heard_s[cid] = st
+                        q_bonus = _lookahead_confirm(i, cid, "quote_topic_w")
+                        F[cid] = F.get(cid, 0.0) + 0.85 * wq + 0.85 * q_bonus
+
+                eff_mode = "focus" if (current_mode == "focus" or untracked_speech) else "scene"
+                active_speaking: list[str] = []
+
+                if eff_mode == "focus":
+                    current_speaker = None
+                    last_speaker = None
+                    unquoted_speaker_streak_s = 0.0
+
+                    # Candidate selection with Schmitt-trigger retention
+                    eligible = [
+                        c
+                        for c, sc in F.items()
+                        if sc >= (THETA_KEEP_FOCUS if c in active_in_scene else THETA_ENTER_FOCUS)
+                    ]
+                    eligible.sort(
+                        key=lambda c: (F.get(c, 0.0), last_heard_s.get(c, -1e9), self.priority[c]),
                         reverse=True,
                     )
-                    active_in_scene = ranked[:4]
-                    for ov in ranked[4:]:
-                        mentioned_until[ov] = para_end_s + 25.0
+
+                    target_cast: list[str] = []
+                    if eligible:
+                        f1 = F[eligible[0]]
+                        target_cast.append(eligible[0])
+                        if len(eligible) >= 2:
+                            c2 = eligible[1]
+                            ratio2 = 0.30 if c2 in active_in_scene else 0.42
+                            if F[c2] >= ratio2 * f1:
+                                target_cast.append(c2)
+                        if len(target_cast) == 2 and len(eligible) >= 3:
+                            c3 = eligible[2]
+                            in_cur = c3 in active_in_scene
+                            if F[c3] >= (THETA_KEEP_FOCUS if in_cur else 1.40 * THETA_ENTER_FOCUS) and F[c3] >= (
+                                (0.50 if in_cur else 0.65) * f1
+                            ):
+                                target_cast.append(c3)
+
+                    # Cast dwell & reorder guards
+                    if not target_cast:
+                        new_cast: list[str] = []
+                        if active_in_scene:
+                            last_cast_change_s = st
+                            last_reorder_s = st
+                    elif not active_in_scene:
+                        new_cast = target_cast
+                        last_cast_change_s = st
+                        last_reorder_s = st
+                    elif set(target_cast) == set(active_in_scene):
+                        # Same cast: reorder only after dwell + clear margin
+                        if (
+                            len(active_in_scene) >= 2
+                            and target_cast != active_in_scene
+                            and (st - last_reorder_s) >= REORDER_DWELL_SEC
+                            and F.get(target_cast[0], 0.0) >= SWAP_MARGIN * max(0.01, F.get(active_in_scene[0], 0.0))
+                        ):
+                            new_cast = target_cast
+                            last_reorder_s = st
+                        else:
+                            new_cast = list(active_in_scene)
+                    elif set(active_in_scene).issubset(set(target_cast)):
+                        # Immediate causal arrival when adding a co-subject
+                        added = [c for c in target_cast if c not in active_in_scene]
+                        if (
+                            (st - last_reorder_s) >= REORDER_DWELL_SEC
+                            and F.get(target_cast[0], 0.0) >= SWAP_MARGIN * max(0.01, F.get(active_in_scene[0], 0.0))
+                        ):
+                            new_cast = target_cast
+                            last_reorder_s = st
+                        else:
+                            new_cast = list(active_in_scene) + added
+                        last_cast_change_s = st
+                    else:
+                        # Replacement or shrinkage: allow immediately if incumbent expired, else enforce dwell + margin
+                        dropped = [c for c in active_in_scene if c not in target_cast]
+                        all_dropped_expired = all(F.get(c, 0.0) < THETA_KEEP_FOCUS for c in dropped)
+                        challengers = [c for c in target_cast if c not in active_in_scene]
+                        strong_override = bool(
+                            challengers
+                            and dropped
+                            and (st - last_cast_change_s) >= CAST_DWELL_SEC
+                            and max(F.get(c, 0.0) for c in challengers)
+                            >= SWAP_MARGIN * max(0.01, min(F.get(c, 0.0) for c in dropped))
+                        )
+                        if all_dropped_expired or strong_override or (
+                            not challengers and (st - last_cast_change_s) >= CAST_DWELL_SEC
+                        ):
+                            new_cast = target_cast
+                            last_cast_change_s = st
+                            last_reorder_s = st
+                        else:
+                            new_cast = list(active_in_scene)
+
+                    active_in_scene = new_cast[:3]
+                    mode = "focus" if active_in_scene else "narration"
+
                 else:
-                    active_in_scene = list(in_scene)
+                    # Dramatic scene mode: physical room tracking + causal speaker attribution
+                    para_has_dialogue = para.quoted_ratio >= 0.12
+                    sent_has_dialogue = rec["s_dial_ratio"] >= 0.08 or bool(speech_tagged)
 
-                for cid in para_mentions_only:
+                    # Paragraph-internal speaker tag lookup ONLY for characters ALREADY on stage (zero spoilers!)
+                    para_incumbent_speaker: str | None = None
+                    if para_has_dialogue and not speech_tagged:
+                        for pidx_rec in rec["para_rec_indices"]:
+                            for cand in ch_recs[pidx_rec]["p1_scored"]["speech_tagged"]:
+                                if cand in active_in_scene:
+                                    para_incumbent_speaker = cand
+                                    break
+                            if para_incumbent_speaker is not None:
+                                break
+
+                    # Update speaker state
+                    if para_has_dialogue:
+                        unquoted_speaker_streak_s = 0.0
+                        prev_spk = current_speaker
+                        chosen_spk: str | None = None
+                        if speech_tagged:
+                            chosen_spk = speech_tagged[0]
+                        elif para_incumbent_speaker is not None:
+                            chosen_spk = para_incumbent_speaker
+                        elif rec["is_para_start"]:
+                            narr_cands = [
+                                c for c in presence_w if P.get(c, 0.0) >= THETA_ENTER_PRES or c in active_in_scene
+                            ]
+                            if narr_cands and (
+                                (para.quoted_ratio >= 0.25 and rec["para_has_strict_speech"])
+                                or para.quoted_ratio >= 0.55
+                            ):
+                                chosen_spk = narr_cands[0]
+                            elif (
+                                not para.is_continuation_quote
+                                and len(active_in_scene) == 2
+                                and last_speaker in active_in_scene
+                            ):
+                                chosen_spk = (
+                                    active_in_scene[1]
+                                    if active_in_scene[0] == last_speaker
+                                    else active_in_scene[0]
+                                )
+                            elif last_speaker in active_in_scene:
+                                chosen_spk = last_speaker
+                            elif len(active_in_scene) == 1 and para.quoted_ratio >= 0.35:
+                                chosen_spk = active_in_scene[0]
+                        else:
+                            chosen_spk = current_speaker or (
+                                last_speaker if last_speaker in active_in_scene else None
+                            )
+
+                        if chosen_spk is not None:
+                            if chosen_spk != prev_spk:
+                                speaker_hold_start_s = st
+                            current_speaker = chosen_spk
+                            last_speaker = chosen_spk
+                            last_spoke_s[chosen_spk] = st
+                            P[chosen_spk] = max(P.get(chosen_spk, 0.0), 2.50)
+                            F[chosen_spk] = max(F.get(chosen_spk, 0.0), 1.50)
+                            last_heard_s[chosen_spk] = st
+                    else:
+                        current_speaker = None
+                        unquoted_speaker_streak_s += dur
+                        if unquoted_speaker_streak_s >= 35.0:
+                            last_speaker = None
+
+                    # Embedded Topic Promotion during long tracked-orator monologues (e.g., Book VI Zosima)
+                    monologue_active = (
+                        current_speaker is not None
+                        and (st - speaker_hold_start_s) >= MONOLOGUE_HOLD_SEC
+                    )
+                    if monologue_active and quote_topic_w:
+                        for cid, wq in quote_topic_w.items():
+                            if cid == current_speaker:
+                                continue
+                            last_heard_s[cid] = st
+                            q_bonus = _lookahead_confirm(i, cid, "quote_topic_w")
+                            F[cid] = F.get(cid, 0.0) + 0.75 * wq + 0.75 * q_bonus
+
+                    # Physical scene cast selection (1–4 cards)
+                    keep_p_thresh = (
+                        THETA_KEEP_PRES_SMALL if len(active_in_scene) <= 2 else THETA_KEEP_PRES_CROWD
+                    )
+                    phys_cands = [
+                        c
+                        for c, pv in P.items()
+                        if pv >= (keep_p_thresh if c in active_in_scene else THETA_ENTER_PRES)
+                    ]
+                    if current_speaker is not None and current_speaker not in phys_cands:
+                        phys_cands.append(current_speaker)
+
+                    def _scene_rank_key(cid: str) -> tuple:
+                        is_spk = 1 if cid == current_speaker else 0
+                        recent_spk = 1 if (st - last_spoke_s.get(cid, -1e9)) <= 40.0 else 0
+                        comp = P.get(cid, 0.0) + 0.50 * F.get(cid, 0.0)
+                        return (is_spk, recent_spk, comp, self.priority[cid])
+
+                    phys_cands.sort(key=_scene_rank_key, reverse=True)
+                    target_scene = phys_cands[:4]
+
+                    # Optional embedded monologue topic slot behind the pinned orator
+                    if monologue_active and len(target_scene) < 4:
+                        topic_cands = [
+                            c
+                            for c, fv in F.items()
+                            if c not in target_scene
+                            and fv >= (0.60 if c in active_in_scene else 1.55)
+                        ]
+                        if topic_cands:
+                            topic_cands.sort(
+                                key=lambda c: (F.get(c, 0.0), last_heard_s.get(c, -1e9)),
+                                reverse=True,
+                            )
+                            target_scene.append(topic_cands[0])
+
+                    # Scene cast dwell & anti-ping-pong order lock
+                    if not target_scene:
+                        new_scene: list[str] = []
+                        if active_in_scene:
+                            last_cast_change_s = st
+                            last_reorder_s = st
+                    elif not active_in_scene:
+                        new_scene = target_scene
+                        last_cast_change_s = st
+                        last_reorder_s = st
+                    elif set(target_scene) == set(active_in_scene):
+                        if len(active_in_scene) == 2:
+                            # Two-person dialogue lock: zero ping-pong on alternating turns
+                            if (
+                                current_speaker == active_in_scene[1]
+                                and (st - speaker_hold_start_s) >= TWO_HANDER_HOLD_SWAP_SEC
+                                and (st - last_reorder_s) >= REORDER_DWELL_SEC
+                            ):
+                                new_scene = [active_in_scene[1], active_in_scene[0]]
+                                last_reorder_s = st
+                            else:
+                                new_scene = list(active_in_scene)
+                        elif len(active_in_scene) >= 3:
+                            old_top = active_in_scene[0]
+                            new_top = target_scene[0]
+                            old_comp = P.get(old_top, 0.0) + 0.50 * F.get(old_top, 0.0)
+                            new_comp = P.get(new_top, 0.0) + 0.50 * F.get(new_top, 0.0)
+                            spk_promote = (
+                                new_top == current_speaker
+                                and (st - speaker_hold_start_s) >= 15.0
+                            )
+                            if (
+                                new_top != old_top
+                                and (st - last_reorder_s) >= REORDER_DWELL_SEC
+                                and (spk_promote or new_comp >= SWAP_MARGIN * max(0.01, old_comp))
+                            ):
+                                new_scene = target_scene
+                                last_reorder_s = st
+                            else:
+                                new_scene = list(active_in_scene)
+                        else:
+                            new_scene = list(active_in_scene)
+                    else:
+                        # Membership change: preserve relative anchor order for incumbents when merely adding
+                        dropped = [c for c in active_in_scene if c not in target_scene]
+                        added = [c for c in target_scene if c not in active_in_scene]
+                        urgent_add = current_speaker in added
+                        if (
+                            not urgent_add
+                            and dropped
+                            and not added
+                            and (st - last_cast_change_s) < CAST_DWELL_SEC
+                            and all(P.get(c, 0.0) >= 0.35 for c in dropped)
+                        ):
+                            new_scene = list(active_in_scene)
+                        else:
+                            if not dropped and added and len(active_in_scene) == 2 and current_speaker in active_in_scene:
+                                new_scene = list(active_in_scene) + added
+                            else:
+                                new_scene = target_scene
+                            last_cast_change_s = st
+                            last_reorder_s = st
+
+                    active_in_scene = new_scene[:4]
+                    if (
+                        current_speaker is not None
+                        and current_speaker in active_in_scene
+                        and sent_has_dialogue
+                    ):
+                        active_speaking = [current_speaker]
+                    else:
+                        active_speaking = []
+                    mode = "scene" if active_in_scene else "narration"
+
+                # Update Mentioned strip (strictly causal: only characters heard at/before st or just demoted)
+                for cid in set(focus_w) | set(presence_w) | set(quote_topic_w) | set(scored["mentioned_only"]):
                     if cid not in active_in_scene:
-                        mentioned_until[cid] = para_end_s + 30.0
+                        mentioned_until[cid] = max(mentioned_until.get(cid, 0.0), en + 55.0)
+                for cid in prev_active:
+                    if cid not in active_in_scene:
+                        mentioned_until[cid] = max(mentioned_until.get(cid, 0.0), en + 45.0)
 
-                active_speaking = [c for c in speaking if c in active_in_scene]
-                mode = "scene" if active_in_scene else "narration"
-
-            # Expire old mentions and cap to 6
-            mentioned_until = {cid: exp for cid, exp in mentioned_until.items() if exp > para_start_s and cid not in active_in_scene}
-            active_mentioned = [
-                cid for cid, _ in sorted(mentioned_until.items(), key=lambda kv: kv[1], reverse=True)
-            ][:6]
-
-            current_location, pending_loc, pending_loc_streak = _resolve_location(
-                para_unquoted,
-                current_location,
-                is_mobile=is_mobile_chapter,
-                pending_loc=pending_loc,
-                pending_streak=pending_loc_streak,
-            )
-
-            raw_spans.append(
-                {
-                    "chapter_id": para.chapter_id,
-                    "start_sec": para_start_s,
-                    "end_sec": para_end_s,
-                    "mode": mode,
-                    "speaking": active_speaking,
-                    "in_scene": active_in_scene,
-                    "mentioned": active_mentioned,
-                    "location_id": current_location,
+                mentioned_until = {
+                    cid: exp
+                    for cid, exp in mentioned_until.items()
+                    if exp > st and cid not in active_in_scene
                 }
-            )
+                active_mentioned = [
+                    cid
+                    for cid, _ in sorted(
+                        mentioned_until.items(),
+                        key=lambda kv: (kv[1], F.get(kv[0], 0.0)),
+                        reverse=True,
+                    )
+                ][:6]
+
+                raw_spans.append(
+                    {
+                        "chapter_id": ch_id,
+                        "start_sec": st,
+                        "end_sec": en,
+                        "mode": mode,
+                        "speaking": active_speaking,
+                        "in_scene": list(active_in_scene),
+                        "mentioned": active_mentioned,
+                        "location_id": rec["location_id"],
+                    }
+                )
 
         # Pass 1: merge identical adjacent spans & bounded micro-narration gaps (<= 8s total, never extending speakers)
         merged: list[dict] = []
@@ -1749,7 +2406,59 @@ class CharacterSceneCompiler:
             merged.append(sp)
             bridged_sec = 0.0
 
-        # Pass 2: suppress brief A -> B... -> A location runs (< 25s total) within the same chapter
+        # Pass 2: suppress brief A -> B... -> A foreground cast blips (< 15s, no unique speaker inside B)
+        cast_runs: list[tuple[int, int, int, str, tuple[str, ...]]] = []
+        idx = 0
+        while idx < len(merged):
+            ch_id = merged[idx]["chapter_id"]
+            loc_id = merged[idx]["location_id"]
+            cast_key = tuple(merged[idx]["in_scene"])
+            end_idx = idx + 1
+            while (
+                end_idx < len(merged)
+                and merged[end_idx]["chapter_id"] == ch_id
+                and merged[end_idx]["location_id"] == loc_id
+                and tuple(merged[end_idx]["in_scene"]) == cast_key
+            ):
+                end_idx += 1
+            cast_runs.append((idx, end_idx, ch_id, loc_id, cast_key))
+            idx = end_idx
+
+        for r_idx in range(1, len(cast_runs) - 1):
+            _, _, prev_ch, prev_loc, prev_cast = cast_runs[r_idx - 1]
+            r_start, r_end, cur_ch, cur_loc, cur_cast = cast_runs[r_idx]
+            _, _, next_ch, next_loc, next_cast = cast_runs[r_idx + 1]
+            if not prev_cast:
+                continue
+            run_dur = merged[r_end - 1]["end_sec"] - merged[r_start]["start_sec"]
+            prev_set = set(prev_cast)
+            has_unique_speaker = any(
+                spk not in prev_set
+                for k in range(r_start, r_end)
+                for spk in merged[k]["speaking"]
+            )
+            if (
+                prev_ch == cur_ch == next_ch
+                and prev_loc == cur_loc == next_loc
+                and prev_cast == next_cast
+                and cur_cast != prev_cast
+                and run_dur < 15.0
+                and not has_unique_speaker
+            ):
+                prev_mode = merged[r_start - 1]["mode"]
+                for k in range(r_start, r_end):
+                    extras = [c for c in merged[k]["in_scene"] if c not in prev_set]
+                    merged[k]["in_scene"] = list(prev_cast)
+                    merged[k]["mode"] = prev_mode
+                    merged[k]["speaking"] = [
+                        c for c in merged[k]["speaking"] if c in prev_set
+                    ]
+                    new_men = list(dict.fromkeys(extras + [
+                        c for c in merged[k]["mentioned"] if c not in prev_set
+                    ]))[:6]
+                    merged[k]["mentioned"] = new_men
+
+        # Pass 3: suppress brief A -> B... -> A location runs (< 25s total) within the same chapter
         runs: list[tuple[int, int, int, str]] = []
         idx = 0
         while idx < len(merged):
@@ -1779,7 +2488,7 @@ class CharacterSceneCompiler:
                 for k in range(r_start, r_end):
                     merged[k]["location_id"] = prev_loc
 
-        # Pass 3: coalesce any spans made identical by blip suppression
+        # Pass 4: coalesce any spans made identical by blip suppression
         final_spans: list[dict] = []
         for sp in merged:
             if final_spans and final_spans[-1]["chapter_id"] == sp["chapter_id"]:

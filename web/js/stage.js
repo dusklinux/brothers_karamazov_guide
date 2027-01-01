@@ -335,9 +335,11 @@ export function renderStage(scene) {
   } else {
     metaRow.classList.remove("hidden");
     const isFocus = scene.mode === "focus";
+    const hasPrimaryFocus = isFocus && inSceneIds.length > 1 && speakingSet.size === 0;
     modeBadge.textContent = isFocus ? "Focus · Narration" : (speakingSet.size > 0 ? "Dialogue · In Scene" : "In Scene");
     modeBadge.classList.toggle("mode-focus", isFocus);
     grid.classList.toggle("has-speaker", speakingSet.size > 0 && inSceneIds.length > 1);
+    grid.classList.toggle("has-primary-focus", hasPrimaryFocus);
 
     const newKey = inSceneIds.join(",");
     if (newKey !== currentStageKey) {
@@ -372,6 +374,7 @@ export function renderStage(scene) {
           }
         }
         node.classList.toggle("is-speaking", speakingSet.has(cid));
+        node.classList.toggle("is-primary", hasPrimaryFocus && idx === 0);
         nextCache.set(cid, node);
         frag.appendChild(node);
       });
@@ -380,10 +383,13 @@ export function renderStage(scene) {
       grid.replaceChildren(frag);
       animateFlip(oldRects, entering);
     } else {
-      // Zero-flicker in-place speaking indicator update
-      inSceneIds.forEach((cid) => {
+      // Zero-flicker in-place speaking & primary focus indicator update
+      inSceneIds.forEach((cid, idx) => {
         const node = cardNodeCache.get(cid);
-        if (node) node.classList.toggle("is-speaking", speakingSet.has(cid));
+        if (node) {
+          node.classList.toggle("is-speaking", speakingSet.has(cid));
+          node.classList.toggle("is-primary", hasPrimaryFocus && idx === 0);
+        }
       });
     }
   }
@@ -467,6 +473,10 @@ function shortLabel(char) {
   return String(char.short_name || char.display_name || char.id).split(" (")[0];
 }
 
+function canonicalPairKey(a, b) {
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
+}
+
 export function renderStageRelations(inSceneIds, force = false) {
   const el = document.getElementById("stage-relations");
   if (!el) return;
@@ -480,10 +490,16 @@ export function renderStageRelations(inSceneIds, force = false) {
   }
 
   const pairs = [];
+  const seenPairs = new Set();
   for (let i = 0; i < ids.length; i++) {
     for (let j = i + 1; j < ids.length; j++) {
+      const pk = canonicalPairKey(ids[i], ids[j]);
+      if (seenPairs.has(pk)) continue;
       const rel = getRelationBetween(ids[i], ids[j]);
-      if (rel) pairs.push(rel);
+      if (rel) {
+        seenPairs.add(pk);
+        pairs.push(rel);
+      }
     }
   }
   if (!pairs.length) {
@@ -494,20 +510,23 @@ export function renderStageRelations(inSceneIds, force = false) {
     return;
   }
 
-  const relKey = pairs.map((p) => `${p.from}|${p.to}|${p.label}|${p.from_label}`).join(";");
+  const relKey = pairs
+    .map((p) => `${canonicalPairKey(p.from, p.to)}|${p.label}`)
+    .sort()
+    .join(";");
   if (!force && relKey === currentRelKey) return;
   currentRelKey = relKey;
 
-  const validKeys = pairs.map((p) => `${p.from}|${p.to}`);
+  const validKeys = pairs.map((p) => canonicalPairKey(p.from, p.to));
   if (!validKeys.includes(selectedRelPair)) selectedRelPair = validKeys[0];
-  const active = pairs.find((p) => `${p.from}|${p.to}` === selectedRelPair) || pairs[0];
+  const active = pairs.find((p) => canonicalPairKey(p.from, p.to) === selectedRelPair) || pairs[0];
   const aChar = state.charMap.get(active.from);
   const bChar = state.charMap.get(active.to);
   const kindText = REL_KIND_LABELS[active.kind] || active.kind;
 
   const pillsHtml = pairs.length > 1
     ? `<div class="rel-pills">${pairs.map((p) => {
-        const pk = `${p.from}|${p.to}`;
+        const pk = canonicalPairKey(p.from, p.to);
         const pa = shortLabel(state.charMap.get(p.from));
         const pb = shortLabel(state.charMap.get(p.to));
         return `<button type="button" class="rel-pill kind-${escapeHtml(p.kind)}${pk === selectedRelPair ? " is-active" : ""}" data-rel-pair="${escapeHtml(pk)}">${escapeHtml(pa)} ⟷ ${escapeHtml(pb)} · <span>${escapeHtml(p.label)}</span></button>`;

@@ -151,7 +151,14 @@ function updateTransport(p = state.player) {
   const covPct = dur > 0 && state.coverage.aligned ? Math.min(100, ((state.coverage.coverage_end_sec || 0) / dur) * 100) : 0;
 
   $("time-elapsed").textContent = fmtClock(pos);
-  $("time-remaining").textContent = `-${fmtClock(Math.max(0, dur - pos))}`;
+  const spd = Math.max(0.25, Number(p.speed || 1));
+  const rawRem = Math.max(0, dur - pos);
+  const remEl = $("time-remaining");
+  remEl.textContent = `-${fmtClock(rawRem / spd)}`;
+  remEl.title =
+    Math.abs(spd - 1) > 0.001
+      ? `Wall-clock time left at ${spd.toFixed(2)}× (raw audio left: ${fmtClock(rawRem)})`
+      : "Time remaining";
   $("time-total").textContent = fmtClock(dur);
 
   $("scrubber-fill").style.width = `${pct.toFixed(3)}%`;
@@ -1487,12 +1494,33 @@ function bindKeyboard() {
 
     if (ev.key !== "g") lastGTap = 0;
 
-    if (modalOpen || shortcutsOpen || quitOpen) {
+    if (shortcutsOpen || quitOpen) {
       if (ev.key === "?" && shortcutsOpen) {
         ev.preventDefault();
         $("shortcuts-backdrop").classList.add("hidden");
       }
       return;
+    }
+
+    if (modalOpen) {
+      const allowWhileModal =
+        !isTextInput &&
+        !ev.ctrlKey &&
+        !ev.metaKey &&
+        !ev.altKey &&
+        (ev.key === " " ||
+          ev.key === "h" ||
+          ev.key === "H" ||
+          ev.key === "l" ||
+          ev.key === "L" ||
+          ev.key === "ArrowLeft" ||
+          ev.key === "ArrowRight" ||
+          ev.key === "m" ||
+          ev.key === "s" ||
+          ev.key === "[" ||
+          ev.key === "]" ||
+          ev.key === "=");
+      if (!allowWhileModal) return;
     }
 
     // Allow Enter/Arrow navigation inside Atlas search box
@@ -1512,7 +1540,7 @@ function bindKeyboard() {
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
 
     // Atlas navigation mode when drawer is open
-    if (isAtlasOpen()) {
+    if (isAtlasOpen() && !modalOpen) {
       if (atlasTab === "map" && !$("atlas-search").value.trim()) {
         if (ev.key === "u") { ev.preventDefault(); mapLocked = false; mapHoverId = null; syncMapLockUI(); showToast("Map unlocked (free explore)"); return; }
         if (ev.key === "x") { ev.preventDefault(); mapScopeScene = !mapScopeScene; renderAtlasBody(); return; }

@@ -662,6 +662,28 @@ button:focus-visible, input:focus-visible, .scrubber:focus-visible {
     0 0 28px var(--accent-amber-glow);
 }
 
+/* Subtle primary-subject emphasis in multi-card Focus mode (zero layout shift) */
+.char-card.is-primary {
+  border-color: color-mix(in srgb, var(--circle-color) 62%, transparent);
+  box-shadow:
+    0 10px 28px color-mix(in srgb, var(--circle-color) 18%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--circle-color) 28%, transparent) inset;
+}
+
+.char-card.is-primary .portrait-frame {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--circle-color) 38%, transparent) inset;
+}
+
+#stage-grid.has-primary-focus .char-card:not(.is-primary) {
+  opacity: 0.9;
+  filter: saturate(0.92);
+}
+
+#stage-grid.has-primary-focus .char-card:not(.is-primary):hover {
+  opacity: 1;
+  filter: none;
+}
+
 .char-card.is-hero {
   flex-direction: row;
   align-items: stretch;
